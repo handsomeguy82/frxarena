@@ -5,12 +5,13 @@ import { sanitizeBossDaily } from '../src/game/bossDaily';
 import { CHARACTERS } from '../src/game/characters';
 import { createInitialMissionState, syncMissionPeriods } from '../src/game/missions';
 import { getTitleById, RANK_BALANCE } from '../src/game/ranks';
-import { sanitizeEquippedSkins, sanitizeOwnedSkins } from '../src/game/skins';
+import { sanitizeEquippedSkins, sanitizeOwnedSkins, sanitizeShowcaseSkins } from '../src/game/skins';
 import { ACCESSORIES, ACHIEVEMENTS, MAX_ACCESSORY_LEVEL, MAX_CHARACTER_LEVEL } from '../src/game/shopData';
 import { STARTER_CHARACTER_IDS } from '../src/game/storage';
 import type {
   CharacterMatchSummary,
   CharacterUpgradeProgress,
+  ComboHighlightClip,
   BossDailyState,
   DailyWheelHistoryEntry,
   DailyWheelState,
@@ -59,6 +60,7 @@ export interface DbUser {
   skinTickets: number;
   skinGachaPity: number;
   skinGachaLegendaryPity: number;
+  skinGachaMythicalPity?: number;
   unlockedAchievements: string[];
   fastestRaidMs: number | null;
   highestCombo: number;
@@ -70,6 +72,8 @@ export interface DbUser {
   accessoryLevels: Record<string, number>;
   equippedP1Accessories: string[];
   equippedP2Accessories: string[];
+  favoriteCharacters: string[];
+  showcaseSkins?: string[];
   stats: PlayerStats;
   missions: MissionState;
   redeemedCodes: string[];
@@ -119,6 +123,7 @@ interface DbFile {
   events?: DbEventsState;
   directMessages?: Record<string, DbDirectMessage[]>;
   whatsNew?: WhatsNewPayload;
+  customWhatsNewEnabled?: boolean;
 }
 
 export const DEFAULT_WHATS_NEW_GIFTCODES: WhatsNewGiftCodeEntry[] = [
@@ -127,10 +132,29 @@ export const DEFAULT_WHATS_NEW_GIFTCODES: WhatsNewGiftCodeEntry[] = [
 ];
 
 export const DEFAULT_WHATS_NEW: WhatsNewPayload = {
-  version: 'UPDATE 8.0 — HẮC ĐẾ RAID',
-  subtitle: 'Co-op Raid Boss 4 Phase • Skin Gacha • Rank Canvas • Profile Công Khai',
+  version: 'UPDATE 8.5 — EVENT ĐUA TOP 10K XU',
+  subtitle: 'Co-op Raid Boss 4 Phase • Event Đua Top 10.000 Xu (1/1/2026) • Tướng Yêu Thích • Skin Gacha',
   updatedAt: 0,
   sections: [
+    {
+      badge: 'EVENT · 10.000 XU',
+      badgeColor: 'amber',
+      title: 'Event Đua Top Bảng Xếp Hạng · Giải Thưởng 10.000 Xu (Kết thúc 1/1/2026)',
+      items: [
+        'Sự kiện Đua Top Bảng Xếp Hạng toàn máy chủ — người chơi giữ hạng Top cao nhất sẽ nhận giải thưởng lớn 10.000 Xu!',
+        'Thời gian kết thúc sự kiện: 1/1/2026 — hãy tích cực leo Rank, cày Số Thắng & săn kỷ lục Clear Raid ngay từ bây giờ.',
+      ],
+    },
+    {
+      badge: 'CẬP NHẬT MỚI',
+      badgeColor: 'emerald',
+      title: 'Tướng Yêu Thích, Camera Mobile Rộng & Nâng Cấp Online',
+      items: [
+        'Đánh dấu Ngôi sao (★) Tướng Yêu Thích để tự động chọn sẵn khi vào Play Battle & Phòng Online.',
+        'Đẩy tướng đủ điều kiện nâng cấp lên ô đầu tiên trong Shop, bổ sung hiệu ứng ăn mừng nhập Giftcode thành công & zoom camera rộng hơn trên điện thoại.',
+        'Áp dụng giới hạn 3 lượt Boss/ngày cho Online Co-op Raid Boss, chặn trùng tên khi vào phòng/vào trận & sửa lỗi thừa nhân vật khi mời bạn.',
+      ],
+    },
     {
       badge: 'MỚI NHẤT',
       badgeColor: 'rose',
@@ -163,6 +187,7 @@ export const DEFAULT_WHATS_NEW: WhatsNewPayload = {
   giftTitle: 'Giftcode Quà Tặng (Tổng 600 Xu)',
   giftSubtitle: 'Nhập tại mục Credits để nhận ngay 300 Xu mỗi mã!',
   giftCodes: DEFAULT_WHATS_NEW_GIFTCODES.map((g) => ({ ...g })),
+  customEnabled: false,
 };
 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -179,6 +204,7 @@ let dbState: DbFile = {
   events: { x2CoinBoost: false, updatedAt: 0 },
   directMessages: {},
   whatsNew: DEFAULT_WHATS_NEW,
+  customWhatsNewEnabled: false,
 };
 
 const usersById = new Map<string, DbUser>();
@@ -241,12 +267,140 @@ function getDataDir(): string {
   return path.resolve(process.cwd(), 'data');
 }
 
-function getDbPath(): string {
-  return path.join(getDataDir(), 'db.json');
-}
-
 function getBackupDir(): string {
   return path.join(getDataDir(), 'backups');
+}
+
+// ---------------------------------------------------------------------------
+// Lưu trữ tách file (format 2):
+//   data/global.json            -> sessions, giftCodes, events, directMessages, whatsNew
+//   data/users/<username>.json  -> MỖI TÀI KHOẢN MỘT FILE RIÊNG
+//   data/db.json (legacy)       -> tự động tách sang format mới ở lần chạy đầu tiên
+// ---------------------------------------------------------------------------
+const STORAGE_FORMAT = 2;
+const LEGACY_DB_FILE = 'db.json';
+const GLOBAL_FILE = 'global.json';
+const USERS_DIR_NAME = 'users';
+
+const lastWrittenFiles = new Map<string, string>();
+
+function getGlobalPath(): string {
+  return path.join(getDataDir(), GLOBAL_FILE);
+}
+
+function getUsersDir(): string {
+  return path.join(getDataDir(), USERS_DIR_NAME);
+}
+
+function safeFileStem(username: string): string {
+  const stem = username.toLowerCase().replace(/[^a-z0-9_]/g, '_');
+  return stem.length > 0 ? stem : 'user';
+}
+
+/** Map userId -> tên file. Mặc định `<username>.json`, trùng tên thì thêm 8 ký tự đầu của id. */
+function buildUserFileNames(users: DbUser[]): Map<string, string> {
+  const result = new Map<string, string>();
+  const taken = new Set<string>();
+  for (const u of users) {
+    let name = `${safeFileStem(u.username)}.json`;
+    if (taken.has(name)) {
+      name = `${safeFileStem(u.username)}-${u.id.slice(0, 8)}.json`;
+    }
+    taken.add(name);
+    result.set(u.id, name);
+  }
+  return result;
+}
+
+function writeFileAtomic(target: string, content: string): void {
+  const tmp = `${target}.tmp`;
+  fs.writeFileSync(tmp, content, 'utf8');
+  fs.renameSync(tmp, target);
+}
+
+function serializeGlobalPart(): string {
+  return JSON.stringify(
+    {
+      format: STORAGE_FORMAT,
+      version: 1,
+      sessions: dbState.sessions,
+      giftCodes: dbState.giftCodes ?? [],
+      events: dbState.events ?? { x2CoinBoost: false, updatedAt: 0 },
+      directMessages: dbState.directMessages ?? {},
+      whatsNew: dbState.whatsNew ?? DEFAULT_WHATS_NEW,
+      customWhatsNewEnabled: Boolean(dbState.customWhatsNewEnabled),
+    },
+    null,
+    2
+  );
+}
+
+/** Chỉ ghi những file thật sự thay đổi (global + từng tài khoản). */
+function persistSplitFiles(): void {
+  const usersDir = getUsersDir();
+  fs.mkdirSync(usersDir, { recursive: true });
+
+  const globalPath = getGlobalPath();
+  const globalContent = serializeGlobalPart();
+  if (lastWrittenFiles.get(globalPath) !== globalContent) {
+    writeFileAtomic(globalPath, globalContent);
+    lastWrittenFiles.set(globalPath, globalContent);
+  }
+
+  const fileNames = buildUserFileNames(dbState.users);
+  const expected = new Set<string>();
+  for (const u of dbState.users) {
+    const fileName = fileNames.get(u.id)!;
+    expected.add(fileName);
+    const fullPath = path.join(usersDir, fileName);
+    const content = JSON.stringify(u, null, 2);
+    if (lastWrittenFiles.get(fullPath) !== content) {
+      writeFileAtomic(fullPath, content);
+      lastWrittenFiles.set(fullPath, content);
+    }
+  }
+
+  // Tài khoản đã bị xoá: không xoá hẳn file, chuyển vào backups/deleted-users để có thể cứu lại.
+  if (dbState.users.length > 0) {
+    for (const name of fs.readdirSync(usersDir)) {
+      if (!name.endsWith('.json') || expected.has(name)) continue;
+      const fullPath = path.join(usersDir, name);
+      try {
+        const deletedDir = path.join(getBackupDir(), 'deleted-users');
+        fs.mkdirSync(deletedDir, { recursive: true });
+        fs.renameSync(fullPath, path.join(deletedDir, `${Date.now()}-${name}`));
+        lastWrittenFiles.delete(fullPath);
+      } catch {
+        // ignore
+      }
+    }
+  }
+}
+
+function readJsonFile<T>(fullPath: string): T | null {
+  try {
+    return JSON.parse(fs.readFileSync(fullPath, 'utf8')) as T;
+  } catch {
+    return null;
+  }
+}
+
+function quarantineCorruptFile(fullPath: string): void {
+  try {
+    fs.renameSync(fullPath, `${fullPath}.corrupt-${Date.now()}`);
+  } catch {
+    // ignore
+  }
+}
+
+function splitFilesExist(): boolean {
+  if (fs.existsSync(getGlobalPath())) return true;
+  const usersDir = getUsersDir();
+  try {
+    return fs.existsSync(usersDir) && fs.readdirSync(usersDir).some((n) => n.endsWith('.json'));
+  } catch {
+    return false;
+  }
 }
 
 function listBackupFiles(): Array<{ name: string; fullPath: string; mtimeMs: number; size: number }> {
@@ -544,6 +698,7 @@ function rebuildIndexes(): void {
       skinTickets: Number.isFinite(rawUser.skinTickets) ? Math.max(0, Math.floor(rawUser.skinTickets)) : 1,
       skinGachaPity: Number.isFinite(rawUser.skinGachaPity) ? Math.max(0, Math.floor(rawUser.skinGachaPity)) : 0,
       skinGachaLegendaryPity: Number.isFinite(rawUser.skinGachaLegendaryPity) ? Math.max(0, Math.floor(rawUser.skinGachaLegendaryPity)) : 0,
+      skinGachaMythicalPity: Number.isFinite(rawUser.skinGachaMythicalPity) ? Math.max(0, Math.floor(Number(rawUser.skinGachaMythicalPity))) : 0,
       unlockedAchievements: sanitizedStats.unlockedAchievements,
       fastestRaidMs: Number.isFinite(rawUser.fastestRaidMs) && Number(rawUser.fastestRaidMs) > 0 ? Math.floor(Number(rawUser.fastestRaidMs)) : null,
       highestCombo: sanitizedStats.highestCombo,
@@ -555,6 +710,16 @@ function rebuildIndexes(): void {
       accessoryLevels,
       equippedP1Accessories,
       equippedP2Accessories,
+      favoriteCharacters: Array.isArray(rawUser.favoriteCharacters)
+        ? Array.from(
+            new Set(
+              rawUser.favoriteCharacters.filter(
+                (id): id is string => typeof id === 'string' && VALID_CHARACTER_IDS.has(id)
+              )
+            )
+          ).slice(-1)
+        : [],
+      showcaseSkins: sanitizeShowcaseSkins(rawUser.showcaseSkins, ownedSkins),
       stats: sanitizedStats,
       missions: syncMissionPeriods(rawUser.missions),
       redeemedCodes: Array.isArray(rawUser.redeemedCodes)
@@ -715,7 +880,7 @@ function rebuildIndexes(): void {
           version: typeof rawWn.version === 'string' && rawWn.version.trim() ? rawWn.version.trim().slice(0, 60) : DEFAULT_WHATS_NEW.version,
           subtitle: typeof rawWn.subtitle === 'string' && rawWn.subtitle.trim() ? rawWn.subtitle.trim().slice(0, 120) : DEFAULT_WHATS_NEW.subtitle,
           updatedAt: Number.isFinite(rawWn.updatedAt) ? Number(rawWn.updatedAt) : 0,
-          sections: rawWn.sections.slice(0, 6).map((s) => ({
+          sections: rawWn.sections.slice(0, 10).map((s) => ({
             badge: typeof s.badge === 'string' ? s.badge.slice(0, 20) : 'MỚI',
             badgeColor: s.badgeColor === 'amber' || s.badgeColor === 'sky' || s.badgeColor === 'emerald' || s.badgeColor === 'rose' ? s.badgeColor : 'amber',
             title: typeof s.title === 'string' ? s.title.slice(0, 80) : 'Cập nhật mới',
@@ -741,6 +906,7 @@ function rebuildIndexes(): void {
     events: cleanEvents,
     directMessages: cleanDirectMessages,
     whatsNew: cleanWhatsNew,
+    customWhatsNewEnabled: Boolean(dbState.customWhatsNewEnabled),
   };
 }
 
@@ -751,16 +917,10 @@ export function flushDbSync(forceBackup = false): void {
   }
   if (!dirty && !forceBackup) return;
 
-  const dataDir = getDataDir();
-  const dbPath = getDbPath();
-  const tmpPath = `${dbPath}.tmp`;
-
   try {
-    fs.mkdirSync(dataDir, { recursive: true });
-    const serialized = JSON.stringify(dbState, null, 2);
+    fs.mkdirSync(getDataDir(), { recursive: true });
     if (dirty) {
-      fs.writeFileSync(tmpPath, serialized, 'utf8');
-      fs.renameSync(tmpPath, dbPath);
+      persistSplitFiles();
       dirty = false;
     }
     const now = Date.now();
@@ -769,10 +929,10 @@ export function flushDbSync(forceBackup = false): void {
       (forceBackup || now - lastAutoBackupAt >= AUTO_BACKUP_INTERVAL_MS)
     ) {
       lastAutoBackupAt = now;
-      writeSnapshotBackup('db', serialized);
+      writeSnapshotBackup('db', JSON.stringify(dbState, null, 2));
     }
   } catch (err) {
-    console.error('Failed to write db.json:', err);
+    console.error('Failed to write split data files:', err);
   }
 }
 
@@ -805,6 +965,7 @@ function parseDbPayload(raw: string): DbFile | null {
       parsed.whatsNew && typeof parsed.whatsNew === 'object'
         ? parsed.whatsNew
         : DEFAULT_WHATS_NEW,
+    customWhatsNewEnabled: Boolean(parsed.customWhatsNewEnabled),
   };
 }
 
@@ -825,24 +986,109 @@ function tryRecoverFromBackup(): DbFile | null {
   return null;
 }
 
+function loadFromSplitFiles(): DbFile | null {
+  const globalRaw = readJsonFile<Record<string, unknown>>(getGlobalPath());
+  let globalPart = globalRaw;
+  let recoveredFromBackup: DbFile | null = null;
+  const ensureBackup = (): DbFile | null => {
+    if (recoveredFromBackup === null) recoveredFromBackup = tryRecoverFromBackup();
+    return recoveredFromBackup;
+  };
+
+  if (!globalPart && fs.existsSync(getGlobalPath())) {
+    console.error('Could not parse global.json, quarantining and recovering shared data from backup.');
+    quarantineCorruptFile(getGlobalPath());
+  }
+  if (!globalPart) {
+    const bk = ensureBackup();
+    globalPart = bk
+      ? {
+          sessions: bk.sessions,
+          giftCodes: bk.giftCodes,
+          events: bk.events,
+          directMessages: bk.directMessages,
+          whatsNew: bk.whatsNew,
+          customWhatsNewEnabled: bk.customWhatsNewEnabled,
+        }
+      : {};
+  }
+
+  const users: DbUser[] = [];
+  const usersDir = getUsersDir();
+  let names: string[] = [];
+  try {
+    names = fs.existsSync(usersDir) ? fs.readdirSync(usersDir).filter((n) => n.endsWith('.json')) : [];
+  } catch {
+    names = [];
+  }
+  for (const name of names) {
+    const fullPath = path.join(usersDir, name);
+    const parsed = readJsonFile<DbUser>(fullPath);
+    if (parsed && typeof parsed.id === 'string' && typeof parsed.username === 'string') {
+      users.push(parsed);
+      continue;
+    }
+    console.error(`Could not parse users/${name}, quarantining and trying backup.`);
+    quarantineCorruptFile(fullPath);
+    const stem = name.replace(/\.json$/, '');
+    const fromBackup = ensureBackup()?.users.find((u) => safeFileStem(u.username) === stem);
+    if (fromBackup) {
+      users.push(fromBackup);
+      dirty = true;
+    }
+  }
+
+  if (users.length === 0 && !fs.existsSync(getGlobalPath()) && names.length === 0) return null;
+
+  const g = globalPart as Partial<DbFile>;
+  return {
+    version: 1,
+    users,
+    sessions: Array.isArray(g.sessions) ? g.sessions : [],
+    giftCodes: Array.isArray(g.giftCodes) ? g.giftCodes : [],
+    events:
+      g.events && typeof g.events === 'object' ? g.events : { x2CoinBoost: false, updatedAt: 0 },
+    directMessages:
+      g.directMessages && typeof g.directMessages === 'object' ? g.directMessages : {},
+    whatsNew: g.whatsNew && typeof g.whatsNew === 'object' ? g.whatsNew : DEFAULT_WHATS_NEW,
+    customWhatsNewEnabled: Boolean(g.customWhatsNewEnabled),
+  };
+}
+
 export function loadDb(): void {
   const dataDir = getDataDir();
-  const dbPath = getDbPath();
+  const legacyPath = path.join(dataDir, LEGACY_DB_FILE);
   fs.mkdirSync(dataDir, { recursive: true });
+  lastWrittenFiles.clear();
 
   let loaded: DbFile | null = null;
-  if (fs.existsSync(dbPath)) {
+  let migratedLegacy = false;
+
+  if (splitFilesExist()) {
+    loaded = loadFromSplitFiles();
+  }
+
+  // Migrate từ db.json cũ (một file chứa tất cả tài khoản) sang mỗi tài khoản một file.
+  if ((!loaded || loaded.users.length === 0) && fs.existsSync(legacyPath)) {
     try {
-      const raw = fs.readFileSync(dbPath, 'utf8');
-      loaded = parseDbPayload(raw);
+      const raw = fs.readFileSync(legacyPath, 'utf8');
+      const legacy = parseDbPayload(raw);
+      if (legacy) {
+        writeSnapshotBackup('pre-migrate', raw);
+        loaded = legacy;
+        migratedLegacy = true;
+        dirty = true;
+        console.warn(`Migrating legacy db.json -> split files (${legacy.users.length} accounts).`);
+      }
     } catch (err) {
-      console.error('Could not parse db.json, attempting backup recovery:', err);
-      loaded = tryRecoverFromBackup();
-      if (loaded) dirty = true;
+      console.error('Could not parse legacy db.json, attempting backup recovery:', err);
     }
-  } else {
-    loaded = tryRecoverFromBackup();
-    if (loaded) {
+  }
+
+  if (!loaded || (loaded.users.length === 0 && !splitFilesExist())) {
+    const recovered = tryRecoverFromBackup();
+    if (recovered) {
+      loaded = recovered;
       dirty = true;
     }
   }
@@ -858,13 +1104,23 @@ export function loadDb(): void {
       events: { x2CoinBoost: false, updatedAt: 0 },
       directMessages: {},
       whatsNew: DEFAULT_WHATS_NEW,
+      customWhatsNewEnabled: false,
     };
     dirty = true;
   }
 
   rebuildIndexes();
+  if (migratedLegacy) dirty = true;
   if (dirty) {
     flushDbSync();
+  }
+
+  if (migratedLegacy && !dirty && fs.existsSync(getGlobalPath())) {
+    try {
+      fs.renameSync(legacyPath, `${legacyPath}.migrated`);
+    } catch {
+      // ignore: legacy file simply stays next to the new files
+    }
   }
 
   if (!shutdownHooked) {
@@ -881,6 +1137,8 @@ export function loadDb(): void {
 export interface DbStorageInfo {
   dataDir: string;
   dbPath: string;
+  usersDir: string;
+  userFileCount: number;
   backupDir: string;
   backupCount: number;
   latestBackupAt: number | null;
@@ -892,19 +1150,28 @@ export interface DbStorageInfo {
 
 export function getDbStorageInfo(): DbStorageInfo {
   const dataDir = getDataDir();
-  const dbPath = getDbPath();
+  const globalPath = getGlobalPath();
+  const usersDir = getUsersDir();
   const backups = listBackupFiles();
   let dbSizeBytes = 0;
+  let userFileCount = 0;
   try {
-    if (fs.existsSync(dbPath)) {
-      dbSizeBytes = fs.statSync(dbPath).size;
+    if (fs.existsSync(globalPath)) dbSizeBytes += fs.statSync(globalPath).size;
+    if (fs.existsSync(usersDir)) {
+      for (const name of fs.readdirSync(usersDir)) {
+        if (!name.endsWith('.json')) continue;
+        userFileCount += 1;
+        dbSizeBytes += fs.statSync(path.join(usersDir, name)).size;
+      }
     }
   } catch {
-    dbSizeBytes = 0;
+    // ignore
   }
   return {
     dataDir,
-    dbPath,
+    dbPath: globalPath,
+    usersDir,
+    userFileCount,
     backupDir: getBackupDir(),
     backupCount: backups.length,
     latestBackupAt: backups[0]?.mtimeMs ?? null,
@@ -957,6 +1224,7 @@ export function restoreDbSnapshotFromJson(rawJson: string):
       parsed.whatsNew && typeof parsed.whatsNew === 'object'
         ? parsed.whatsNew
         : DEFAULT_WHATS_NEW,
+    customWhatsNewEnabled: Boolean(parsed.customWhatsNewEnabled),
   };
 
   rebuildIndexes();
@@ -1048,6 +1316,7 @@ export async function createUser(username: string, password: string): Promise<Db
     skinTickets: 1,
     skinGachaPity: 0,
     skinGachaLegendaryPity: 0,
+    skinGachaMythicalPity: 0,
     unlockedAchievements: [],
     fastestRaidMs: null,
     highestCombo: 0,
@@ -1059,6 +1328,8 @@ export async function createUser(username: string, password: string): Promise<Db
     accessoryLevels: {},
     equippedP1Accessories: [],
     equippedP2Accessories: [],
+    favoriteCharacters: [],
+    showcaseSkins: [],
     stats: {
       matchesPlayed: 0,
       matchesWon: 0,
@@ -1347,7 +1618,35 @@ export function getDirectMessageSummary(userId: string): {
 }
 
 export function getWhatsNewState(): WhatsNewPayload {
-  return dbState.whatsNew || DEFAULT_WHATS_NEW;
+  const customOn = Boolean(dbState.customWhatsNewEnabled);
+  if (customOn && dbState.whatsNew) {
+    return {
+      ...dbState.whatsNew,
+      customEnabled: true,
+    };
+  }
+  return {
+    ...DEFAULT_WHATS_NEW,
+    sections: DEFAULT_WHATS_NEW.sections.map((s) => ({ ...s, items: [...s.items] })),
+    giftCodes: (DEFAULT_WHATS_NEW.giftCodes || []).map((g) => ({ ...g })),
+    customEnabled: false,
+  };
+}
+
+export function getAdminCustomWhatsNewDraft(): WhatsNewPayload {
+  const draft = dbState.whatsNew || DEFAULT_WHATS_NEW;
+  return {
+    ...draft,
+    sections: draft.sections.map((s) => ({ ...s, items: [...s.items] })),
+    giftCodes: (draft.giftCodes || []).map((g) => ({ ...g })),
+    customEnabled: Boolean(dbState.customWhatsNewEnabled),
+  };
+}
+
+export function setCustomWhatsNewEnabled(enabled: boolean): WhatsNewPayload {
+  dbState.customWhatsNewEnabled = Boolean(enabled);
+  scheduleSave();
+  return getWhatsNewState();
 }
 
 export function setWhatsNewState(next: WhatsNewPayload): WhatsNewPayload {
@@ -1377,7 +1676,7 @@ export function setWhatsNewState(next: WhatsNewPayload): WhatsNewPayload {
     version: next.version.trim().slice(0, 60) || DEFAULT_WHATS_NEW.version,
     subtitle: next.subtitle.trim().slice(0, 120) || DEFAULT_WHATS_NEW.subtitle,
     updatedAt: Date.now(),
-    sections: next.sections.slice(0, 6).map((s) => ({
+    sections: next.sections.slice(0, 10).map((s) => ({
       badge: s.badge.trim().slice(0, 20) || 'MỚI',
       badgeColor: s.badgeColor,
       title: s.title.trim().slice(0, 80) || 'Cập nhật mới',
@@ -1394,7 +1693,7 @@ export function setWhatsNewState(next: WhatsNewPayload): WhatsNewPayload {
     giftCodes: cleanGiftCodes,
   };
   scheduleSave();
-  return dbState.whatsNew;
+  return getWhatsNewState();
 }
 
 export function issueMatchVerificationToken(userId?: string, roomCode?: string): string {
@@ -1461,9 +1760,24 @@ export function toPublicPlayerProfile(user: DbUser, isSelf = false): PublicPlaye
       favoriteChar: null,
       unlockedAchievements: [],
       unlockedTitles: [],
+      showcaseSkins: [],
       recentMatches: [],
     };
   }
+  const chosenFavId = user.favoriteCharacters?.[0];
+  const favFromStats = getFavoriteCharFromStats(user.charStats);
+  const favoriteChar =
+    chosenFavId && VALID_CHARACTER_IDS.has(chosenFavId)
+      ? (() => {
+          const st = user.charStats[chosenFavId] || { matches: 0, wins: 0 };
+          return {
+            charId: chosenFavId,
+            matches: st.matches,
+            wins: st.wins,
+            winrate: st.matches > 0 ? Math.round((st.wins / st.matches) * 100) : 0,
+          };
+        })()
+      : favFromStats;
   return {
     userId: user.id,
     username: user.username,
@@ -1475,9 +1789,10 @@ export function toPublicPlayerProfile(user: DbUser, isSelf = false): PublicPlaye
     winrate,
     highestCombo: user.highestCombo,
     fastestRaidMs: user.fastestRaidMs,
-    favoriteChar: getFavoriteCharFromStats(user.charStats),
+    favoriteChar,
     unlockedAchievements: [...user.unlockedAchievements],
     unlockedTitles: [...user.unlockedTitles],
+    showcaseSkins: sanitizeShowcaseSkins(user.showcaseSkins, user.ownedSkins),
     recentMatches: [...user.recentMatches],
   };
 }
@@ -1547,5 +1862,189 @@ export function getLeaderboardEntries(
     rank: idx + 1,
   }));
 }
+
+const CLIPS_DIR_NAME = 'clips';
+const MAX_STORED_CLIPS = 150;
+const MAX_CLIP_FRAMES = 96;
+const MAX_CLIP_JSON_BYTES = 350_000;
+const clipCache = new Map<string, ComboHighlightClip>();
+
+function getClipsDir(): string {
+  return path.join(getDataDir(), CLIPS_DIR_NAME);
+}
+
+function sanitizeClipId(raw: string): string {
+  return raw.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32);
+}
+
+function compactComboClip(raw: unknown, matchId: string): ComboHighlightClip | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const c = raw as Partial<ComboHighlightClip>;
+  if (!Array.isArray(c.frames) || c.frames.length < 4) return null;
+  if (typeof c.attackerCharId !== 'string' || typeof c.mapId !== 'string') return null;
+
+  const rawFrames = c.frames;
+  let sampled = rawFrames;
+  if (rawFrames.length > MAX_CLIP_FRAMES) {
+    sampled = [];
+    const step = (rawFrames.length - 1) / (MAX_CLIP_FRAMES - 1);
+    for (let i = 0; i < MAX_CLIP_FRAMES; i++) {
+      sampled.push(rawFrames[Math.min(rawFrames.length - 1, Math.round(i * step))]);
+    }
+  }
+  // Ensure every frame has an array of fighters
+  const validFrames = sampled.filter(
+    (f) => f && typeof f === 'object' && typeof f.t === 'number' && Array.isArray(f.fighters)
+  );
+  if (validFrames.length < 4) return null;
+
+  const peakHits = Math.max(1, Math.min(999, Math.floor(Number(c.peakHits) || 1)));
+  const totalDamage = Math.max(0, Math.min(999999, Math.round(Number(c.totalDamage) || 0)));
+  const duration = Math.max(0.5, Math.min(12, Number(c.duration) || 3));
+  const peakRelativeTime = Math.max(0.1, Math.min(duration, Number(c.peakRelativeTime) || duration * 0.6));
+  const attackerName = typeof c.attackerName === 'string' ? c.attackerName.slice(0, 40) : 'Fighter';
+  const victimName = typeof c.victimName === 'string' ? c.victimName.slice(0, 40) : 'Opponent';
+
+  const clean: ComboHighlightClip = {
+    id: `clip_${matchId}`,
+    title:
+      typeof c.title === 'string' && c.title.trim().length > 0
+        ? c.title.trim().slice(0, 80)
+        : `Best Combo · ${attackerName} (${peakHits} Hits)`,
+    attackerIndex: Number.isFinite(Number(c.attackerIndex)) ? Math.max(0, Math.floor(Number(c.attackerIndex))) : 0,
+    attackerCharId: c.attackerCharId.slice(0, 40),
+    attackerName,
+    victimName,
+    team: c.team === 1 ? 1 : 0,
+    peakHits,
+    totalDamage,
+    koScored: Boolean(c.koScored),
+    hadRage: Boolean(c.hadRage),
+    score: Math.max(0, Math.floor(Number(c.score) || 0)),
+    mapId: c.mapId.slice(0, 40),
+    duration,
+    peakRelativeTime,
+    frames: validFrames,
+  };
+  return clean;
+}
+
+function pruneOldClips(dir: string): void {
+  try {
+    const files = fs
+      .readdirSync(dir)
+      .filter((f) => f.endsWith('.json'))
+      .map((f) => {
+        const full = path.join(dir, f);
+        try {
+          return { f, full, mtimeMs: fs.statSync(full).mtimeMs };
+        } catch {
+          return null;
+        }
+      })
+      .filter((x): x is { f: string; full: string; mtimeMs: number } => Boolean(x));
+    if (files.length <= MAX_STORED_CLIPS) return;
+    files.sort((a, b) => a.mtimeMs - b.mtimeMs);
+    const removeCount = files.length - MAX_STORED_CLIPS;
+    for (let i = 0; i < removeCount; i++) {
+      try {
+        fs.unlinkSync(files[i].full);
+        const stem = files[i].f.replace(/\.json$/, '');
+        clipCache.delete(stem);
+      } catch {
+        // Ignore unlink errors
+      }
+    }
+  } catch {
+    // Ignore dir scan errors
+  }
+}
+
+export function saveMatchComboClip(
+  matchId: string,
+  rawClip: unknown
+): { ok: boolean; peakHits: number; totalDamage: number } {
+  const safeId = sanitizeClipId(matchId);
+  if (!safeId) return { ok: false, peakHits: 0, totalDamage: 0 };
+  const existing = getMatchComboClip(safeId);
+  const clip = compactComboClip(rawClip, safeId);
+  if (!clip) return { ok: false, peakHits: 0, totalDamage: 0 };
+  // Keep higher-score clip if both players upload for the same online match
+  if (existing && existing.score >= clip.score) {
+    return { ok: true, peakHits: existing.peakHits, totalDamage: existing.totalDamage };
+  }
+  let serialized = '';
+  try {
+    serialized = JSON.stringify(clip);
+  } catch {
+    return { ok: false, peakHits: 0, totalDamage: 0 };
+  }
+  if (serialized.length > MAX_CLIP_JSON_BYTES) {
+    // Fallback stronger downsampling
+    const half = clip.frames.filter((_, i) => i % 2 === 0 || i === clip.frames.length - 1);
+    if (half.length < 4) return { ok: false, peakHits: 0, totalDamage: 0 };
+    clip.frames = half;
+    serialized = JSON.stringify(clip);
+    if (serialized.length > MAX_CLIP_JSON_BYTES) {
+      return { ok: false, peakHits: 0, totalDamage: 0 };
+    }
+  }
+  try {
+    const dir = getClipsDir();
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, `${safeId}.json`), serialized, 'utf8');
+    clipCache.set(safeId, clip);
+    if (clipCache.size > 40) {
+      const oldestKey = clipCache.keys().next().value;
+      if (oldestKey) clipCache.delete(oldestKey);
+    }
+    pruneOldClips(dir);
+  } catch {
+    return { ok: false, peakHits: 0, totalDamage: 0 };
+  }
+  // Mark matching recentMatches across all participants in memory
+  for (const u of usersById.values()) {
+    let changed = false;
+    for (const m of u.recentMatches) {
+      if (m.id === safeId) {
+        m.hasBestCombo = true;
+        m.bestComboHits = clip.peakHits;
+        m.bestComboDamage = clip.totalDamage;
+        changed = true;
+      }
+    }
+    if (changed) scheduleSave();
+  }
+  return { ok: true, peakHits: clip.peakHits, totalDamage: clip.totalDamage };
+}
+
+export function getMatchComboClip(matchId: string): ComboHighlightClip | null {
+  const safeId = sanitizeClipId(matchId);
+  if (!safeId) return null;
+  const cached = clipCache.get(safeId);
+  if (cached) return cached;
+  try {
+    const filePath = path.join(getClipsDir(), `${safeId}.json`);
+    if (!fs.existsSync(filePath)) return null;
+    const raw = fs.readFileSync(filePath, 'utf8');
+    const parsed = JSON.parse(raw) as ComboHighlightClip;
+    if (!parsed || !Array.isArray(parsed.frames) || parsed.frames.length < 4) return null;
+    clipCache.set(safeId, parsed);
+    if (clipCache.size > 40) {
+      const oldestKey = clipCache.keys().next().value;
+      if (oldestKey) clipCache.delete(oldestKey);
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function userHasRecentMatch(user: DbUser, matchId: string): boolean {
+  const safeId = sanitizeClipId(matchId);
+  if (!safeId) return false;
+  return user.recentMatches.some((m) => m.id === safeId);
+}
+
 
 

@@ -2,7 +2,7 @@ import { sanitizeBossDaily } from './bossDaily';
 import { createInitialMissionState, syncMissionPeriods } from './missions';
 import { RANK_BALANCE, TITLES_CATALOG } from './ranks';
 import { MAX_ACCESSORY_LEVEL, MAX_CHARACTER_LEVEL } from './shopData';
-import { sanitizeEquippedSkins, sanitizeOwnedSkins } from './skins';
+import { sanitizeEquippedSkins, sanitizeOwnedSkins, sanitizeShowcaseSkins } from './skins';
 import {
   GameSettings,
   PlayerKeyBindings,
@@ -136,6 +136,7 @@ export const DEFAULT_SAVE_DATA: SaveData = {
   skinTickets: 1,
   skinGachaPity: 0,
   skinGachaLegendaryPity: 0,
+  skinGachaMythicalPity: 0,
   unlockedTitles: ['title_rookie'],
   equippedTitle: 'title_rookie',
   profileHidden: false,
@@ -143,6 +144,8 @@ export const DEFAULT_SAVE_DATA: SaveData = {
   fastestRaidMs: null,
   charMatchStats: {},
   recentMatches: [],
+  favoriteCharacters: [],
+  showcaseSkins: [],
 };
 
 export function sanitizeGameSettings(rawSettings: Partial<GameSettings> | undefined): GameSettings {
@@ -380,6 +383,7 @@ export function loadSaveData(): SaveData {
       skinTickets: Math.floor(safeNum(parsed.skinTickets, DEFAULT_SAVE_DATA.skinTickets, 0)),
       skinGachaPity: Math.floor(safeNum(parsed.skinGachaPity, 0, 0)),
       skinGachaLegendaryPity: Math.floor(safeNum(parsed.skinGachaLegendaryPity, 0, 0)),
+      skinGachaMythicalPity: Math.floor(safeNum(parsed.skinGachaMythicalPity, 0, 0)),
       unlockedTitles: (() => {
         const validSet = new Set(TITLES_CATALOG.map((t) => t.id));
         const raw = Array.isArray(parsed.unlockedTitles)
@@ -422,6 +426,20 @@ export function loadSaveData(): SaveData {
             )
             .slice(0, 15)
         : [],
+      favoriteCharacters: Array.isArray(parsed.favoriteCharacters)
+        ? Array.from(
+            new Set(
+              parsed.favoriteCharacters.filter(
+                (id): id is string =>
+                  typeof id === 'string' && id !== 'mit_to_bit' && id !== 'titan'
+              )
+            )
+          ).slice(-1)
+        : [],
+      showcaseSkins: sanitizeShowcaseSkins(
+        parsed.showcaseSkins,
+        sanitizeOwnedSkins(parsed.ownedSkins)
+      ),
     };
   } catch {
     return structuredClone(DEFAULT_SAVE_DATA);

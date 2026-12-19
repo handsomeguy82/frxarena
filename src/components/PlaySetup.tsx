@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Swords, Lock, Bot, Users, CloudSun, Shuffle, Flame, Target, ShieldAlert } from 'lucide-react';
+import { ArrowLeft, Swords, Lock, Bot, Users, CloudSun, Shuffle, Flame, Target, ShieldAlert, Star } from 'lucide-react';
 import { CHARACTERS, getCharacterById } from '../game/characters';
 import { MAPS, PRACTICE_MAP } from '../game/maps';
 import { RAID_BOSS_DEF, RAID_BOSS_ID, RAID_BOSS_SKILL_LIST } from '../game/raidBoss';
@@ -21,6 +21,8 @@ interface PlaySetupProps {
   settings: GameSettings;
   bossAttemptsLeft?: number;
   bossAttemptsLimit?: number;
+  favoriteCharacters?: string[];
+  onToggleFavorite?: (charId: string) => void;
   onStartBattle: (config: MatchConfig) => void;
   onBack: () => void;
 }
@@ -36,13 +38,18 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
   settings,
   bossAttemptsLeft = 3,
   bossAttemptsLimit = 3,
+  favoriteCharacters = [],
+  onToggleFavorite,
   onStartBattle,
   onBack,
 }) => {
   const [mode, setMode] = useState<GameMode>('vs_bot');
   const [botDifficulty, setBotDifficulty] = useState<BotDifficulty>('normal');
   const [mapId, setMapId] = useState<string>('random');
-  const [p1Id, setP1Id] = useState<string>(unlockedCharacters[0] || 'doraemon');
+  const [p1Id, setP1Id] = useState<string>(() => {
+    const firstFav = favoriteCharacters.find((id) => unlockedCharacters.includes(id));
+    return firstFav || unlockedCharacters[0] || 'doraemon';
+  });
   const [p2Id, setP2Id] = useState<string>('random');
   const [roundTime, setRoundTime] = useState<number>(90);
   const [totalRounds, setTotalRounds] = useState<number>(3);
@@ -744,53 +751,76 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
               const owned = unlockedCharacters.includes(char.id);
               const isP1 = !p1IsRandom && p1Id === char.id;
               const isP2 = !p2IsRandom && mode !== 'boss' && p2Id === char.id;
+              const isFav = favoriteCharacters.includes(char.id);
               const selectable =
                 selectingFor === 1 && mode === 'boss'
                   ? false
                   : owned || (selectingFor === 1 && mode !== 'local_1v1');
 
               return (
-                <button
-                  key={char.id}
-                  disabled={!selectable}
-                  onClick={() => {
-                    soundEngine.playSfx('click');
-                    if (selectingFor === 0) setP1Id(char.id);
-                    else setP2Id(char.id);
-                  }}
-                  className={`relative p-2 rounded-lg border flex flex-col items-center gap-1 transition-all active:scale-95 min-h-[84px] ${
-                    isP1 && isP2
-                      ? 'border-amber-400 bg-[#1D2436]'
-                      : isP1
-                        ? 'border-red-500 bg-red-950/30'
-                        : isP2
-                          ? 'border-blue-500 bg-blue-950/30'
-                          : selectable
-                            ? 'border-slate-800 bg-[#0F131F] hover:border-slate-600'
-                            : 'border-slate-900 bg-[#0B0D14] opacity-45 cursor-not-allowed'
-                  }`}
-                >
-                  <CanvasCharacterPreview
-                    charId={char.id}
-                    skinId={owned ? equippedSkins[char.id] || null : null}
-                    width={52}
-                    height={52}
-                  />
-                  <span className="text-[11px] font-semibold text-white truncate w-full text-center">
-                    {char.name}
-                  </span>
-                  {owned && (
-                    <span className="font-mono-num text-[9px] font-bold px-1 rounded bg-amber-500/20 text-amber-300 absolute top-1 left-1">
-                      Lv.{Math.max(1, characterLevels[char.id] || 1)}
+                <div key={char.id} className="relative">
+                  <button
+                    type="button"
+                    disabled={!selectable}
+                    onClick={() => {
+                      soundEngine.playSfx('click');
+                      if (selectingFor === 0) setP1Id(char.id);
+                      else setP2Id(char.id);
+                    }}
+                    className={`w-full h-full relative p-2 rounded-lg border flex flex-col items-center gap-1 transition-all active:scale-95 min-h-[84px] ${
+                      isP1 && isP2
+                        ? 'border-amber-400 bg-[#1D2436]'
+                        : isP1
+                          ? 'border-red-500 bg-red-950/30'
+                          : isP2
+                            ? 'border-blue-500 bg-blue-950/30'
+                            : selectable
+                              ? 'border-slate-800 bg-[#0F131F] hover:border-slate-600'
+                              : 'border-slate-900 bg-[#0B0D14] opacity-45 cursor-not-allowed'
+                    }`}
+                  >
+                    <CanvasCharacterPreview
+                      charId={char.id}
+                      skinId={owned ? equippedSkins[char.id] || null : null}
+                      width={52}
+                      height={52}
+                    />
+                    <span className="text-[11px] font-semibold text-white truncate w-full text-center">
+                      {char.name}
                     </span>
+                    <div className="absolute top-1 left-1 flex items-center gap-1">
+                      {owned && (
+                        <span className="font-mono-num text-[9px] font-bold px-1 rounded bg-amber-500/20 text-amber-300">
+                          Lv.{Math.max(1, characterLevels[char.id] || 1)}
+                        </span>
+                      )}
+                      {equippedSkins[char.id] && (
+                        <span className="w-2.5 h-2.5 rounded-full bg-purple-400 ring-2 ring-[#0B0D14]" />
+                      )}
+                    </div>
+                    {!owned && (
+                      <Lock className="w-3 h-3 text-slate-400 absolute bottom-7 right-1.5" />
+                    )}
+                  </button>
+                  {onToggleFavorite && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playSfx('click');
+                        onToggleFavorite(char.id);
+                      }}
+                      title={isFav ? 'Bỏ tướng yêu thích' : 'Đặt làm tướng yêu thích'}
+                      aria-label={isFav ? 'Bỏ tướng yêu thích' : 'Đặt làm tướng yêu thích'}
+                      className={`absolute top-1 right-1 z-10 w-5 h-5 rounded-full border flex items-center justify-center transition-all active:scale-90 ${
+                        isFav
+                          ? 'bg-amber-500/25 border-amber-400 text-amber-300'
+                          : 'bg-[#0B0D14]/80 border-slate-700 text-slate-500 hover:text-amber-300'
+                      }`}
+                    >
+                      <Star className={`w-2.5 h-2.5 ${isFav ? 'fill-amber-400 text-amber-300' : ''}`} />
+                    </button>
                   )}
-                  {equippedSkins[char.id] && (
-                    <span className="w-2.5 h-2.5 rounded-full bg-purple-400 ring-2 ring-[#0B0D14] absolute top-1.5 right-1.5" />
-                  )}
-                  {!owned && (
-                    <Lock className="w-3 h-3 text-slate-400 absolute top-1.5 right-1.5" />
-                  )}
-                </button>
+                </div>
               );
             })}
           </div>

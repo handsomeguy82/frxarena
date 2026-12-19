@@ -332,7 +332,7 @@ class OnlineClientService {
                 this.lastSnapshotCache = res.lastSnapshot;
               }
               this.emitState();
-              if (res.lastSnapshot && (this.state.role === 'guest' || this.state.role === 'spectator')) {
+              if (res.lastSnapshot) {
                 this.dispatchCustom('battle:snapshot', res.lastSnapshot);
               }
             } else {
@@ -611,6 +611,22 @@ class OnlineClientService {
     this.ensureConnected().emit('room:select', payload);
   }
 
+  public async updateSelectionChecked(payload: {
+    name?: string;
+    characterId?: string;
+    characterLevel?: number;
+    skinId?: string | null;
+    accessories?: string[];
+    accessoryLevels?: Record<string, number>;
+  }): Promise<AckResponse> {
+    const socket = this.ensureConnected();
+    return new Promise((resolve) => {
+      socket.emit('room:select', payload, (res: AckResponse) => {
+        resolve(res || { ok: true });
+      });
+    });
+  }
+
   public setReady(ready: boolean): void {
     this.ensureConnected().emit('room:ready', { ready });
   }
@@ -674,7 +690,7 @@ class OnlineClientService {
   }
 
   public sendInput(packet: RemoteInputPacket): void {
-    if (!this.socket?.connected || this.state.role !== 'guest') return;
+    if (!this.socket?.connected || (this.state.role !== 'host' && this.state.role !== 'guest')) return;
     if (packet.isHeartbeat) {
       this.socket.volatile.emit('battle:input', packet);
     } else {

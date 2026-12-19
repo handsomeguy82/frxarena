@@ -16,6 +16,8 @@ import { DailyWheelModal, DailyWheelOutcome } from './components/DailyWheelModal
 import { AdminModal } from './components/AdminModal';
 import { LeaderboardScreen } from './components/LeaderboardScreen';
 import { PlayerProfileModal } from './components/PlayerProfileModal';
+import { LoadingScreen } from './components/LoadingScreen';
+import { isGameAssetsPreloaded } from './game/preloader';
 import { CHARACTERS } from './game/characters';
 import { getAuthToken } from './game/authToken';
 import {
@@ -31,8 +33,8 @@ import { onlineClient } from './game/onlineClient';
 import { CloudProfileSyncData, GiftCodeEntry, socialClient } from './game/socialClient';
 import { RAID_BOSS_ID } from './game/raidBoss';
 import { BOSS_DAILY_LIMIT, canFightBossToday, consumeBossAttempt, getBossAttemptsLeft, sanitizeBossDaily } from './game/bossDaily';
-import { RANK_BALANCE, TITLES_CATALOG, getBossWinRankPoints } from './game/ranks';
-import { sanitizeEquippedSkins, sanitizeOwnedSkins } from './game/skins';
+import { RANK_BALANCE, TITLES_CATALOG, getBossWinRankPoints, getBotWinRankPoints } from './game/ranks';
+import { sanitizeEquippedSkins, sanitizeOwnedSkins, sanitizeShowcaseSkins } from './game/skins';
 import {
   applyDailyWheelReward,
   canSpinDailyWheel,
@@ -180,6 +182,10 @@ function cloudProfileToSaveData(
     equippedP2Accessories: (cp.equippedP2Accessories || [])
       .filter((id) => unlockedAccessories.includes(id))
       .slice(0, 2),
+    favoriteCharacters: Array.isArray(cp.favoriteCharacters)
+      ? cp.favoriteCharacters.filter((id) => unlockedCharacters.includes(id)).slice(-1)
+      : [],
+    showcaseSkins: sanitizeShowcaseSkins(cp.showcaseSkins, ownedSkins),
     settings: currentSettings,
     stats: {
       matchesPlayed: Math.max(0, Number(cp.stats?.matchesPlayed ?? (cp.wins || 0) + (cp.losses || 0))),
@@ -210,6 +216,7 @@ function cloudProfileToSaveData(
     skinTickets: Math.max(0, Math.floor(Number(cp.skinTickets ?? 0))),
     skinGachaPity: Math.max(0, Math.floor(Number(cp.skinGachaPity ?? 0))),
     skinGachaLegendaryPity: Math.max(0, Math.floor(Number(cp.skinGachaLegendaryPity ?? 0))),
+    skinGachaMythicalPity: Math.max(0, Math.floor(Number(cp.skinGachaMythicalPity ?? 0))),
     unlockedTitles,
     equippedTitle,
     profileHidden: Boolean(cp.profileHidden),
@@ -258,28 +265,59 @@ export default function App() {
   const [x2CoinBoost, setX2CoinBoost] = useState<boolean>(
     () => socialClient.getState().events.x2CoinBoost
   );
+  const [assetsReady, setAssetsReady] = useState<boolean>(() => isGameAssetsPreloaded());
   const saveDataRef = useRef<SaveData>(saveData);
   saveDataRef.current = saveData;
   const wasLoggedInRef = useRef<boolean>(Boolean(getAuthToken()));
   const lastSyncedUserIdRef = useRef<string | null>(null);
   const inFlightPushCountRef = useRef<number>(0);
   const pendingSyncRef = useRef<Promise<unknown> | null>(null);
+  // Bản cloudProfile mới nhất đã "xử lý" (áp dụng hoặc đang chờ) – tránh áp lại bản clone cũ ở mỗi lần emit.
+  const lastCloudSeqRef = useRef<number>(0);
+  // Bản server gửi về trong lúc đang đẩy dữ liệu: giữ lại, áp dụng khi hàng đợi đẩy đã xong.
+  const pendingCloudRef = useRef<CloudProfileSyncData | null>(null);
+
+  const applyCloudProfile = (cp: CloudProfileSyncData) => {
+    const synced = cloudProfileToSaveData(cp, saveDataRef.current.settings);
+    // Lượt Boss trong ngày chỉ được tăng (client có thể vừa tiêu lượt chưa kịp đẩy lên).
+    const local = saveDataRef.current.bossDaily;
+    const remote = synced.bossDaily;
+    if (local && remote && local.date === remote.date && local.count > remote.count) {
+      synced.bossDaily = { date: remote.date, count: local.count };
+    }
+    saveDataRef.current = synced;
+    setSaveData(synced);
+  };
+
+  const WHATS_NEW_HIDE_UNTIL_KEY = 'chaos_arena_whats_new_hide_until';
+  const WHATS_NEW_HIDE_DURATION_MS = 60 * 60 * 1000;
 
   const [showWhatsNew, setShowWhatsNew] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     try {
       const code = new URLSearchParams(window.location.search).get('room');
       if (code && code.trim().length >= 4) return false;
-      return localStorage.getItem('chaos_arena_whats_new_v8') !== '1';
+      const hideUntil = Number(localStorage.getItem(WHATS_NEW_HIDE_UNTIL_KEY) || 0);
+      if (Number.isFinite(hideUntil) && Date.now() < hideUntil) {
+        return false;
+      }
+      return true;
     } catch {
-      return false;
+      return true;
     }
   });
 
   const closeWhatsNew = () => {
     setShowWhatsNew(false);
+  };
+
+  const hideWhatsNewForOneHour = () => {
+    setShowWhatsNew(false);
     try {
-      localStorage.setItem('chaos_arena_whats_new_v8', '1');
+      localStorage.setItem(
+        WHATS_NEW_HIDE_UNTIL_KEY,
+        String(Date.now() + WHATS_NEW_HIDE_DURATION_MS)
+      );
     } catch {
       // Ignore storage errors
     }
@@ -300,6 +338,8 @@ export default function App() {
           lastSyncedUserIdRef.current = null;
           inFlightPushCountRef.current = 0;
           pendingSyncRef.current = null;
+          pendingCloudRef.current = null;
+          lastCloudSeqRef.current = 0;
           const guestSave = {
             ...loadSaveData(),
             settings: saveDataRef.current.settings,
@@ -318,10 +358,20 @@ export default function App() {
         const isFirstLoginSync = lastSyncedUserIdRef.current !== userId;
         lastSyncedUserIdRef.current = userId;
 
-        if (isFirstLoginSync || inFlightPushCountRef.current === 0) {
-          const synced = cloudProfileToSaveData(cp, saveDataRef.current.settings);
-          saveDataRef.current = synced;
-          setSaveData(synced);
+        if (isFirstLoginSync) {
+          // Đăng nhập / đổi tài khoản: luôn lấy dữ liệu của tài khoản này từ server.
+          pendingCloudRef.current = null;
+          inFlightPushCountRef.current = 0;
+          pendingSyncRef.current = null;
+          lastCloudSeqRef.current = snap.cloudProfileSeq;
+          applyCloudProfile(cp);
+        } else if (snap.cloudProfileSeq !== lastCloudSeqRef.current) {
+          lastCloudSeqRef.current = snap.cloudProfileSeq;
+          if (inFlightPushCountRef.current === 0) {
+            applyCloudProfile(cp);
+          } else {
+            pendingCloudRef.current = cp;
+          }
         }
       }
     });
@@ -341,13 +391,26 @@ export default function App() {
   useEffect(() => {
     const unsubStart = onlineClient.onEvent<OnlineRoomState>('room:match_start', (room) => {
       const isRaidBoss = room.rules.variant === 'raid_boss';
-      const redTeam = room.teamRed && room.teamRed.length > 0 ? room.teamRed : [room.host];
-      const blueTeam =
+      const seenMemberIds = new Set<string>();
+      const seenUserIds = new Set<string>();
+      const dedupTeam = (arr: OnlineRoomState['teamRed']) =>
+        arr.filter((p) => {
+          if (!p?.id || seenMemberIds.has(p.id)) return false;
+          if (p.userId && seenUserIds.has(p.userId)) return false;
+          seenMemberIds.add(p.id);
+          if (p.userId) seenUserIds.add(p.userId);
+          return true;
+        });
+      const redTeam = dedupTeam(
+        room.teamRed && room.teamRed.length > 0 ? room.teamRed : [room.host]
+      );
+      const blueTeam = dedupTeam(
         room.teamBlue && room.teamBlue.length > 0
           ? room.teamBlue
           : room.guest
             ? [room.guest]
-            : [];
+            : []
+      );
       if (redTeam.length === 0 || (!isRaidBoss && blueTeam.length === 0)) return;
 
       const connState = onlineClient.getState();
@@ -364,6 +427,13 @@ export default function App() {
           : role === 'guest'
             ? 'online_guest'
             : 'online_spectator';
+
+      if (isRaidBoss && mode !== 'online_spectator') {
+        commitSave(
+          (prev) => ({ ...prev, bossDaily: consumeBossAttempt(prev.bossDaily) }),
+          { syncCloud: false }
+        );
+      }
 
       const mergedLevels: Record<string, number> = {};
       for (const p of seatedOrder) {
@@ -486,6 +556,8 @@ export default function App() {
         accessoryLevels: next.accessoryLevels,
         equippedP1Accessories: next.equippedP1Accessories,
         equippedP2Accessories: next.equippedP2Accessories,
+        favoriteCharacters: (next.favoriteCharacters || []).slice(-1),
+        showcaseSkins: next.showcaseSkins || [],
         equippedSkins: next.equippedSkins,
         stats: next.stats,
         missions: next.missions,
@@ -498,6 +570,11 @@ export default function App() {
         inFlightPushCountRef.current = Math.max(0, inFlightPushCountRef.current - 1);
         if (pendingSyncRef.current === p) {
           pendingSyncRef.current = null;
+        }
+        if (inFlightPushCountRef.current === 0 && pendingCloudRef.current) {
+          const latest = pendingCloudRef.current;
+          pendingCloudRef.current = null;
+          if (socialClient.getState().user) applyCloudProfile(latest);
         }
       });
     pendingSyncRef.current = p;
@@ -679,6 +756,17 @@ export default function App() {
     );
   };
 
+  const handleToggleFavoriteCharacter = (charId: string) => {
+    commitSave(
+      (prev) => {
+        const current = prev.favoriteCharacters || [];
+        const next = current.includes(charId) ? [] : [charId];
+        return { ...prev, favoriteCharacters: next };
+      },
+      { includeCoins: false }
+    );
+  };
+
   const handleSettingsChange = (nextSettings: GameSettings) => {
     commitSave((prev) => ({ ...prev, settings: nextSettings }), { syncCloud: false });
   };
@@ -711,7 +799,7 @@ export default function App() {
       try {
         const res = await Promise.race([
           socialClient.issueMatchToken(),
-          new Promise<{ ok: false }>((resolve) => setTimeout(() => resolve({ ok: false }), 1200)),
+          new Promise<{ ok: false }>((resolve) => setTimeout(() => resolve({ ok: false }), 2500)),
         ]);
         if ('matchToken' in res && res.ok && res.matchToken) {
           matchToken = res.matchToken;
@@ -743,26 +831,39 @@ export default function App() {
       (result.mode === 'online_host' || result.mode === 'online_guest');
     const isServerValidatedMatch = isVerifiedSolo || isVerifiedOnline;
 
-    if (isVerifiedSolo && result.matchToken) {
-      void socialClient.submitVerifiedMatchResult({
-        matchToken: result.matchToken,
-        mode: result.mode,
-        botDifficulty: result.botDifficulty,
-        p1CharId: result.p1CharId,
-        p2CharId: result.p2CharId,
-        won: result.winner === 'p1',
-        durationSeconds: Math.max(2, result.durationSeconds),
-        maxCombo: result.p1Stats.maxCombo || 0,
-        p1MinHpPct: result.p1MinHpPct,
-        p1WasHit: result.p1WasHit,
-        roundPerfectExpert: result.roundPerfectExpert,
-        roundWonAtLowHp3: result.roundWonAtLowHp3,
-        bossNoHpLost: result.bossNoHpLost,
-        coinsEarned: result.coinsEarned,
-      });
+    const bestClip = result.highlights && result.highlights.length > 0 ? result.highlights[0] : null;
+    const verifiedSubmissionPromise =
+      isVerifiedSolo && result.matchToken
+        ? socialClient
+            .submitVerifiedMatchResult({
+              matchToken: result.matchToken,
+              mode: result.mode,
+              botDifficulty: result.botDifficulty,
+              p1CharId: result.p1CharId,
+              p2CharId: result.p2CharId,
+              won: result.winner === 'p1',
+              durationSeconds: Math.max(2, result.durationSeconds),
+              maxCombo: result.p1Stats.maxCombo || 0,
+              p1MinHpPct: result.p1MinHpPct,
+              p1WasHit: result.p1WasHit,
+              roundPerfectExpert: result.roundPerfectExpert,
+              roundWonAtLowHp3: result.roundWonAtLowHp3,
+              bossNoHpLost: result.bossNoHpLost,
+              coinsEarned: result.coinsEarned,
+            })
+            .then((res) => {
+              if (res.ok && res.matchId && bestClip) {
+                void socialClient.uploadMatchComboClip(res.matchId, bestClip);
+              }
+              return res;
+            })
+        : null;
+
+    if (!isVerifiedSolo && isVerifiedOnline && result.matchId && bestClip) {
+      void socialClient.uploadMatchComboClip(result.matchId, bestClip);
     }
 
-    commitSave(
+    const { next: savedNext } = commitSave(
       (prev) => {
         const nextAch = Array.from(
           new Set([...prev.stats.unlockedAchievements, ...result.unlockedAchievements])
@@ -826,12 +927,8 @@ export default function App() {
         if (result.mode === 'boss' && result.winner === 'p1') {
           // Boss solo: RP tăng theo độ khó (Easy → Expert), thêm thưởng nếu không mất máu
           localRankDelta = getBossWinRankPoints(result.botDifficulty, Boolean(result.bossNoHpLost));
-        } else if (isBotMode && result.botDifficulty === 'expert' && result.winner === 'p1') {
-          localRankDelta =
-            result.mode === 'boss'
-              ? RANK_BALANCE.EXPERT_BOSS_WIN_POINTS
-              : RANK_BALANCE.EXPERT_BOT_WIN_POINTS;
-          if (result.flawlessWin) localRankDelta += RANK_BALANCE.FLAWLESS_BONUS_POINTS;
+        } else if (result.mode === 'vs_bot' && result.winner === 'p1' && result.botDifficulty !== 'easy') {
+          localRankDelta = getBotWinRankPoints(result.botDifficulty);
         }
 
         const nextCharMatchStats = { ...(prev.charMatchStats || {}) };
@@ -865,11 +962,12 @@ export default function App() {
           (sum, achId) => sum + (ACHIEVEMENTS.find((a) => a.id === achId)?.ticketReward || 0),
           0
         );
+        const matchTickets = Math.max(0, Math.floor(result.ticketsEarned || 0));
 
         return {
           ...prev,
           coins: prev.coins + result.coinsEarned,
-          skinTickets: Math.min(999, (prev.skinTickets || 0) + achievementTickets),
+          skinTickets: Math.min(999, (prev.skinTickets || 0) + achievementTickets + matchTickets),
           unlockedTitles: Array.from(nextTitles),
           rankPoints: Math.max(
             RANK_BALANCE.MIN_POINTS,
@@ -897,8 +995,16 @@ export default function App() {
           missions: applyMatchToMissions(prev.missions, result),
         };
       },
-      { syncCloud: true, includeCoins: !isServerValidatedMatch }
+      { syncCloud: !verifiedSubmissionPromise, includeCoins: !isServerValidatedMatch }
     );
+
+    if (verifiedSubmissionPromise) {
+      void verifiedSubmissionPromise.finally(() => {
+        if (socialClient.getState().user) {
+          void pushCloudSnapshot(savedNext, { includeCoins: false });
+        }
+      });
+    }
   };
 
   const handleClaimMission = (missionId: string, frequency: MissionFrequency) => {
@@ -1232,6 +1338,10 @@ export default function App() {
           equippedP1={saveData.equippedP1Accessories}
           equippedSkins={saveData.equippedSkins || {}}
           settings={saveData.settings}
+          bossAttemptsLeft={getBossAttemptsLeft(saveData.bossDaily)}
+          bossAttemptsLimit={BOSS_DAILY_LIMIT}
+          favoriteCharacters={saveData.favoriteCharacters || []}
+          onToggleFavorite={handleToggleFavoriteCharacter}
           initialJoinCode={initialRoomCode}
           onClearInitialJoinCode={() => setInitialRoomCode(null)}
           onOpenProfile={(target) => setProfileTarget(target)}
@@ -1267,6 +1377,8 @@ export default function App() {
           settings={saveData.settings}
           bossAttemptsLeft={getBossAttemptsLeft(saveData.bossDaily)}
           bossAttemptsLimit={BOSS_DAILY_LIMIT}
+          favoriteCharacters={saveData.favoriteCharacters || []}
+          onToggleFavorite={handleToggleFavoriteCharacter}
           onStartBattle={handleStartBattle}
           onBack={() => setScreen('menu')}
         />
@@ -1278,6 +1390,8 @@ export default function App() {
         <CharacterGallery
           unlockedCharacters={saveData.unlockedCharacters}
           characterLevels={saveData.characterLevels}
+          favoriteCharacters={saveData.favoriteCharacters || []}
+          onToggleFavorite={handleToggleFavoriteCharacter}
           onBack={() => setScreen('menu')}
           onGoToShop={() => setScreen('shop')}
         />
@@ -1301,12 +1415,15 @@ export default function App() {
           equippedSkins={saveData.equippedSkins || {}}
           skinGachaPity={saveData.skinGachaPity || 0}
           skinGachaLegendaryPity={saveData.skinGachaLegendaryPity || 0}
+          skinGachaMythicalPity={saveData.skinGachaMythicalPity || 0}
+          favoriteCharacters={saveData.favoriteCharacters || []}
           isLoggedIn={Boolean(socialSnap.user)}
           onBuyCharacter={handleBuyCharacter}
           onUpgradeCharacter={handleUpgradeCharacter}
           onBuyAccessory={handleBuyAccessory}
           onUpgradeAccessory={handleUpgradeAccessory}
           onToggleEquipAccessory={handleToggleEquipAccessory}
+          onToggleFavorite={handleToggleFavoriteCharacter}
           onRollSkinGacha={handleRollSkinGacha}
           onEquipSkin={handleEquipSkin}
           onBack={() => setScreen('menu')}
@@ -1446,6 +1563,7 @@ export default function App() {
         hasAffordableShopItem={hasAffordableShopItem}
         unreadLobbyChat={onlineSnap.unreadChatCount}
         showcasePaused={
+          !assetsReady ||
           showWhatsNew ||
           showHighlightModal ||
           showDailyWheel ||
@@ -1471,7 +1589,8 @@ export default function App() {
   return (
     <ErrorBoundary onResetScreen={() => setScreen('menu')}>
       {renderScreen()}
-      {showDailyWheel && screen !== 'battle' && (
+      {!assetsReady && <LoadingScreen onComplete={() => setAssetsReady(true)} />}
+      {assetsReady && showDailyWheel && screen !== 'battle' && (
         <DailyWheelModal
           coins={saveData.coins}
           dailyWheel={saveData.dailyWheel}
@@ -1480,9 +1599,10 @@ export default function App() {
           onClose={() => setShowDailyWheel(false)}
         />
       )}
-      {showWhatsNew && screen !== 'battle' && (
+      {assetsReady && showWhatsNew && screen !== 'battle' && (
         <WhatsNewModal
           onClose={closeWhatsNew}
+          onHideForOneHour={hideWhatsNewForOneHour}
           onGoToCredits={() => {
             closeWhatsNew();
             setScreen('credits');

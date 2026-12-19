@@ -11,6 +11,8 @@
   body {
     overscroll-behavior: none;
     -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    touch-action: manipulation;
   }
 
   body {
@@ -25,8 +27,26 @@
   button,
   a,
   select,
-  input {
+  input,
+  textarea {
     touch-action: manipulation;
+  }
+
+  /* Tắt double-tap zoom trên MỌI phần tử (div có onClick, canvas ở menu...).
+     Nằm trong @layer base nên các class Tailwind như touch-none vẫn ghi đè được. */
+  *,
+  *::before,
+  *::after {
+    touch-action: manipulation;
+    -webkit-touch-callout: none;
+  }
+
+  /* Cho phép chọn/nhập chữ trong ô nhập liệu */
+  input,
+  textarea {
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: default;
   }
 }
 
@@ -61,4 +81,73 @@
 }
 ::-webkit-scrollbar-thumb:hover {
   background: #3F4B6E;
+}
+
+@keyframes skin-glint-sweep {
+  0% {
+    transform: translateX(-160%) skewX(-24deg);
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  48% {
+    transform: translateX(260%) skewX(-24deg);
+    opacity: 0.95;
+  }
+  100% {
+    transform: translateX(260%) skewX(-24deg);
+    opacity: 0;
+  }
+}
+
+@keyframes skin-glint-sparkle {
+  0%, 100% {
+    opacity: 0.2;
+    transform: scale(0.7) rotate(0deg);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.18) rotate(25deg);
+  }
+}
+
+.skin-glint-legendary::after,
+.skin-glint-mythical::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  animation: skin-glint-sweep 2.6s ease-in-out infinite;
+}
+
+.skin-glint-legendary::after {
+  width: 55%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(250, 204, 21, 0.08) 25%,
+    rgba(254, 240, 138, 0.55) 50%,
+    rgba(250, 204, 21, 0.12) 75%,
+    transparent 100%
+  );
+}
+
+.skin-glint-mythical::after {
+  width: 60%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(244, 63, 94, 0.14) 22%,
+    rgba(255, 255, 255, 0.72) 50%,
+    rgba(250, 204, 21, 0.38) 72%,
+    rgba(192, 132, 252, 0.16) 86%,
+    transparent 100%
+  );
+  animation-duration: 2.1s;
+}
+
+.skin-glint-star {
+  animation: skin-glint-sparkle 1.8s ease-in-out infinite;
 }

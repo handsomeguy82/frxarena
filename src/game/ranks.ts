@@ -21,12 +21,32 @@ export const RANK_BALANCE = {
   INITIAL_POINTS: 100,
   ONLINE_WIN_POINTS: 28,
   ONLINE_LOSS_POINTS: -14,
-  EXPERT_BOT_WIN_POINTS: 16,
+  ONLINE_WIN_TICKETS: 3,
+  ONLINE_LOSS_TICKETS: 1,
+  NORMAL_BOT_WIN_POINTS: 5,
+  HARD_BOT_WIN_POINTS: 10,
+  EXPERT_BOT_WIN_POINTS: 20,
   EXPERT_BOSS_WIN_POINTS: 100,
   COOP_RAID_CLEAR_POINTS: 80,
   FLAWLESS_BONUS_POINTS: 8,
   MIN_POINTS: 0,
 } as const;
+
+export const BOT_WIN_RP_BY_DIFFICULTY: Record<'easy' | 'normal' | 'hard' | 'expert', number> = {
+  easy: 0,
+  normal: RANK_BALANCE.NORMAL_BOT_WIN_POINTS,
+  hard: RANK_BALANCE.HARD_BOT_WIN_POINTS,
+  expert: RANK_BALANCE.EXPERT_BOT_WIN_POINTS,
+};
+
+export function getBotWinRankPoints(difficulty: string | undefined): number {
+  const key = (difficulty && difficulty in BOT_WIN_RP_BY_DIFFICULTY ? difficulty : 'normal') as
+    | 'easy'
+    | 'normal'
+    | 'hard'
+    | 'expert';
+  return BOT_WIN_RP_BY_DIFFICULTY[key];
+}
 
 // RP khi thắng Boss solo theo độ khó (Boss cho nhiều RP hơn hẳn đánh Bot)
 export const BOSS_WIN_RP_BY_DIFFICULTY: Record<'easy' | 'normal' | 'hard' | 'expert', number> = {

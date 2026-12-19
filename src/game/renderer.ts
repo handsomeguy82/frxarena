@@ -2498,7 +2498,7 @@ export class GameRenderer {
     }
 
     // Skin Aura Ring & Boss Phase/Enrage Aura
-    if (f.skinDef && f.hp > 0 && !f.isDowned && !isMinimalFx) {
+    if (f.skinDef && !f.skinDef.useDefaultModel && f.hp > 0 && !f.isDowned && !isMinimalFx) {
       ctx.save();
       ctx.strokeStyle = f.skinDef.auraColor;
       ctx.globalAlpha = isMediumFx ? 0.42 : 0.55;
@@ -2759,7 +2759,7 @@ export class GameRenderer {
         f.isRageActive,
         f.team,
         bananaOpts,
-        f.skinDef
+        f.skinDef?.useDefaultModel ? null : f.skinDef
       );
 
       // Protective / Counter Overlays
@@ -5963,6 +5963,16 @@ export function renderCharacterPortraitToCanvas(
   ctx.translate(w * 0.5, h * 0.83);
   const scale = Math.min(w, h) / 145;
   ctx.scale(scale, scale);
-  portraitRenderer.drawCharacterRig(ctx, charId, animState, time, false, isRage, 0, undefined, skinDef);
+  portraitRenderer.drawCharacterRig(
+    ctx,
+    charId,
+    animState,
+    time,
+    false,
+    isRage,
+    0,
+    undefined,
+    skinDef?.useDefaultModel ? null : skinDef
+  );
   ctx.restore();
 }

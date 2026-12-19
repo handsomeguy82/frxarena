@@ -36,11 +36,12 @@ export const RAID_BALANCE = {
   OFFLINE_CD_MIN_SEC: 5.5,
   OFFLINE_CD_MAX_SEC: 16,
 
-  // Thưởng xu khi thắng Boss solo, theo độ khó (server giới hạn tối đa 6800 xu/trận)
+  // Thưởng xu & vé khi thắng Boss solo, theo độ khó (Hard: +5 vé, Expert: +10 vé)
   SOLO_REWARDS: {
     easy: {
       baseCoins: 250,
       maxCoins: 420,
+      tickets: 0,
       speedSec: [100, 150] as [number, number],
       speedCoins: [90, 40] as [number, number],
       comboHits: [10, 6] as [number, number],
@@ -50,6 +51,7 @@ export const RAID_BALANCE = {
     normal: {
       baseCoins: 700,
       maxCoins: 1150,
+      tickets: 0,
       speedSec: [100, 150] as [number, number],
       speedCoins: [160, 80] as [number, number],
       comboHits: [14, 8] as [number, number],
@@ -59,6 +61,7 @@ export const RAID_BALANCE = {
     hard: {
       baseCoins: 1500,
       maxCoins: 2500,
+      tickets: 5,
       speedSec: [95, 155] as [number, number],
       speedCoins: [300, 170] as [number, number],
       comboHits: [22, 10] as [number, number],
@@ -67,7 +70,8 @@ export const RAID_BALANCE = {
     },
     expert: {
       baseCoins: 3000,
-      maxCoins: 4600,
+      maxCoins: 4000,
+      tickets: 10,
       speedSec: [105, 170] as [number, number],
       speedCoins: [500, 280] as [number, number],
       comboHits: [24, 12] as [number, number],
@@ -79,6 +83,7 @@ export const RAID_BALANCE = {
     {
       baseCoins: number;
       maxCoins: number;
+      tickets: number;
       speedSec: [number, number];
       speedCoins: [number, number];
       comboHits: [number, number];
@@ -177,20 +182,22 @@ export const RAID_BALANCE = {
     SUPPORT_SCORE: 260,
   },
 
-  // Reward sharing (min floor + strict 60% cap)
+  // Reward sharing (strictly proportional to damage dealt, capped at 4000 coins & 10 tickets total)
   REWARDS: {
     COOP_POOL_BASE: 2800,
-    COOP_POOL_PER_PLAYER: 1300,
-    COOP_POOL_PER_EXTRA_PLAYER: 1300,
+    COOP_POOL_PER_PLAYER: 600,
+    COOP_POOL_PER_EXTRA_PLAYER: 600,
+    COOP_POOL_MAX: 4000,
+    COOP_TICKET_POOL: 10,
     FAST_CLEAR_BONUS_SEC: 130,
     FAST_CLEAR_BONUS_COINS: 320,
     NO_DEATH_BONUS_COINS: 360,
-    WEIGHT_DAMAGE: 0.45,
-    WEIGHT_MECHANICS: 0.25,
-    WEIGHT_SUPPORT: 0.15,
-    WEIGHT_SURVIVAL: 0.15,
-    MIN_SHARE_FLOOR: 0.15,
-    MAX_SHARE_CAP: 0.6,
+    WEIGHT_DAMAGE: 1.0,
+    WEIGHT_MECHANICS: 0,
+    WEIGHT_SUPPORT: 0,
+    WEIGHT_SURVIVAL: 0,
+    MIN_SHARE_FLOOR: 0,
+    MAX_SHARE_CAP: 1,
   },
 } as const;
 
@@ -494,6 +501,25 @@ export function getSkillsForBossPhase(phase: 1 | 2 | 3 | 4): RaidSkillMeta[] {
   return RAID_BOSS_PHASE_SKILLS[phase] || RAID_BOSS_PHASE_SKILLS[1];
 }
 
+function allocateIntegerPoolByShares(pool: number, shares: number[]): number[] {
+  const safePool = Math.max(0, Math.floor(pool));
+  const n = shares.length;
+  if (n === 0 || safePool === 0) return new Array<number>(n).fill(0);
+
+  const exact = shares.map((s) => safePool * s);
+  const floors = exact.map((v) => Math.floor(v));
+  let remainder = safePool - floors.reduce((sum, v) => sum + v, 0);
+
+  const order = exact
+    .map((v, i) => ({ i, frac: v - floors[i], share: shares[i] }))
+    .sort((a, b) => (b.frac !== a.frac ? b.frac - a.frac : b.share - a.share));
+
+  for (let k = 0; k < remainder && k < order.length; k++) {
+    floors[order[k].i] += 1;
+  }
+  return floors;
+}
+
 export function computeRaidRewardShares(
   entries: Array<{
     fighterIndex: number;
@@ -504,88 +530,34 @@ export function computeRaidRewardShares(
     supportScore: number;
     survived: boolean;
   }>,
-  totalCoinPool: number
+  totalCoinPool: number,
+  totalTicketPool: number = RAID_BALANCE.REWARDS.COOP_TICKET_POOL
 ): RaidContributionEntry[] {
   if (entries.length === 0) return [];
-  const totalDmg = Math.max(
-    1,
-    entries.reduce((s, e) => s + Math.max(0, e.damageDealt), 0)
-  );
-  const totalMech = Math.max(
-    1,
-    entries.reduce((s, e) => s + Math.max(0, e.mechanicScore), 0)
-  );
-  const totalSupp = Math.max(
-    1,
-    entries.reduce((s, e) => s + Math.max(0, e.supportScore), 0)
-  );
-  const totalSurv = Math.max(
-    1,
-    entries.reduce((s, e) => s + (e.survived ? 1 : 0.25), 0)
-  );
-
-  const rawScores = entries.map((e) => {
-    const dmgFrac = Math.max(0, e.damageDealt) / totalDmg;
-    const mechFrac = e.mechanicScore > 0 ? e.mechanicScore / totalMech : 1 / entries.length;
-    const suppFrac = e.supportScore > 0 ? e.supportScore / totalSupp : 1 / entries.length;
-    const survFrac = (e.survived ? 1 : 0.25) / totalSurv;
-    return (
-      dmgFrac * RAID_BALANCE.REWARDS.WEIGHT_DAMAGE +
-      mechFrac * RAID_BALANCE.REWARDS.WEIGHT_MECHANICS +
-      suppFrac * RAID_BALANCE.REWARDS.WEIGHT_SUPPORT +
-      survFrac * RAID_BALANCE.REWARDS.WEIGHT_SURVIVAL
-    );
-  });
-
   const n = entries.length;
-  const floor = Math.min(RAID_BALANCE.REWARDS.MIN_SHARE_FLOOR, 1 / Math.max(1, n));
-  const cap = Math.max(RAID_BALANCE.REWARDS.MAX_SHARE_CAP, 1 / Math.max(1, n));
+  const clampedCoinPool = Math.max(
+    0,
+    Math.min(RAID_BALANCE.REWARDS.COOP_POOL_MAX, Math.floor(totalCoinPool))
+  );
+  const clampedTicketPool = Math.max(0, Math.floor(totalTicketPool));
 
-  const sumRaw = Math.max(0.0001, rawScores.reduce((s, v) => s + v, 0));
-  const shares = rawScores.map((s) => s / sumRaw);
+  const damages = entries.map((e) => Math.max(0, Number.isFinite(e.damageDealt) ? e.damageDealt : 0));
+  const totalDmg = damages.reduce((s, d) => s + d, 0);
+  const shares = totalDmg > 0 ? damages.map((d) => d / totalDmg) : new Array<number>(n).fill(1 / n);
 
-  const locked = new Array<boolean>(n).fill(false);
-  for (let iter = 0; iter < 6; iter++) {
-    let fixedSum = 0;
-    let freeSum = 0;
-    let changed = false;
-    for (let i = 0; i < n; i++) {
-      if (shares[i] < floor) {
-        shares[i] = floor;
-        locked[i] = true;
-        changed = true;
-      } else if (shares[i] > cap) {
-        shares[i] = cap;
-        locked[i] = true;
-        changed = true;
-      }
-      if (locked[i]) fixedSum += shares[i];
-      else freeSum += shares[i];
-    }
-    const remaining = Math.max(0, 1 - fixedSum);
-    if (freeSum > 0) {
-      for (let i = 0; i < n; i++) {
-        if (!locked[i]) {
-          shares[i] = (shares[i] / freeSum) * remaining;
-        }
-      }
-    }
-    if (!changed) break;
-  }
+  const coinsList = allocateIntegerPoolByShares(clampedCoinPool, shares);
+  const ticketsList = allocateIntegerPoolByShares(clampedTicketPool, shares);
 
-  const finalSum = Math.max(0.0001, shares.reduce((s, v) => s + v, 0));
-  return entries.map((e, i) => {
-    const share = Math.min(cap, shares[i] / finalSum);
-    return {
-      fighterIndex: e.fighterIndex,
-      playerName: e.playerName,
-      userId: e.userId,
-      damageDealt: Math.round(e.damageDealt),
-      mechanicScore: Math.round(e.mechanicScore),
-      supportScore: Math.round(e.supportScore),
-      survived: e.survived,
-      shareRatio: Math.round(share * 1000) / 1000,
-      coinsAwarded: Math.max(0, Math.round(totalCoinPool * share)),
-    };
-  });
+  return entries.map((e, i) => ({
+    fighterIndex: e.fighterIndex,
+    playerName: e.playerName,
+    userId: e.userId,
+    damageDealt: Math.round(damages[i]),
+    mechanicScore: Math.round(e.mechanicScore),
+    supportScore: Math.round(e.supportScore),
+    survived: e.survived,
+    shareRatio: Math.round(shares[i] * 1000) / 1000,
+    coinsAwarded: coinsList[i],
+    ticketsAwarded: ticketsList[i],
+  }));
 }

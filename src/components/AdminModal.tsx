@@ -120,6 +120,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'c
   const [activatingCodeIdx, setActivatingCodeIdx] = useState<number | null>(null);
   const [wnSyncedAt, setWnSyncedAt] = useState(0);
   const [busyWhatsNew, setBusyWhatsNew] = useState(false);
+  const [busyToggleCustomWn, setBusyToggleCustomWn] = useState(false);
 
   // Database backup/restore state
   const [busyExportDb, setBusyExportDb] = useState(false);
@@ -137,7 +138,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'c
   useEffect(() => {
     const unsub = socialClient.subscribeAdmin((snap) => {
       setAdmin(snap);
-      const src = snap?.whatsNew || socialClient.getState().whatsNew;
+      const src = snap?.adminWhatsNewDraft || snap?.whatsNew || socialClient.getState().whatsNew;
       if (src && src.updatedAt !== wnSyncedAt) {
         setWnVersion(src.version || '');
         setWnSubtitle(src.subtitle || '');
@@ -277,6 +278,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'c
 
   const handleAddWnSection = () => {
     soundEngine.playSfx('click');
+    if (wnSections.length >= 10) return;
     setWnSections((prev) => [
       ...prev,
       {
@@ -355,6 +357,30 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'c
     }
   };
 
+  const customWhatsNewEnabled = Boolean(
+    admin?.customWhatsNewEnabled ?? admin?.whatsNew?.customEnabled
+  );
+
+  const handleToggleCustomWhatsNew = async () => {
+    if (busyToggleCustomWn) return;
+    soundEngine.playSfx('click');
+    setBusyToggleCustomWn(true);
+    const nextEnabled = !customWhatsNewEnabled;
+    const res = await socialClient.toggleCustomWhatsNew(nextEnabled);
+    setBusyToggleCustomWn(false);
+    if (res.ok) {
+      soundEngine.playSfx('buy');
+      setFeedback({
+        ok: true,
+        text: nextEnabled
+          ? 'Đã BẬT Bảng Tin Custom — người chơi đang xem nội dung bạn chỉnh sửa.'
+          : 'Đã TẮT Bảng Tin Custom — đang hiển thị Bảng Tin Mặc Định của game (kèm Event 10K Xu).',
+      });
+    } else {
+      setFeedback({ ok: false, text: res.error || 'Không thể bật/tắt bảng tin Custom.' });
+    }
+  };
+
   const handleSaveWhatsNew = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busyWhatsNew) return;
@@ -395,7 +421,9 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'c
       soundEngine.playSfx('buy');
       setFeedback({
         ok: true,
-        text: 'Đã lưu & cập nhật nội dung + Giftcode "Có gì mới?" cho toàn server!',
+        text: customWhatsNewEnabled
+          ? 'Đã lưu & cập nhật Bảng Tin Custom + Giftcode cho toàn server!'
+          : 'Đã lưu bản nháp Bảng Tin Custom! Hãy BẬT chế độ Custom để hiển thị cho người chơi.',
       });
     } else {
       setFeedback({ ok: false, text: res.error || 'Không thể lưu nội dung Có gì mới.' });
@@ -1288,11 +1316,59 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'c
                   </div>
                   <button
                     type="button"
+                    disabled={wnSections.length >= 10}
                     onClick={handleAddWnSection}
-                    className="px-3 min-h-[36px] rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200 flex items-center gap-1"
+                    className="px-3 min-h-[36px] rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-slate-700 text-xs font-bold text-slate-200 flex items-center gap-1"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     Thêm mục mới
+                  </button>
+                </div>
+
+                {/* Custom News Board On/Off Switch */}
+                <div
+                  className={`rounded-xl border p-3.5 flex flex-wrap items-center justify-between gap-3 ${
+                    customWhatsNewEnabled
+                      ? 'bg-emerald-950/30 border-emerald-500/45'
+                      : 'bg-[#0B0D14] border-slate-700/80'
+                  }`}
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-bold uppercase text-white">
+                        Chế độ Bảng Tin Custom
+                      </span>
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase border ${
+                          customWhatsNewEnabled
+                            ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
+                            : 'bg-slate-800 border-slate-600 text-slate-300'
+                        }`}
+                      >
+                        {customWhatsNewEnabled ? 'ĐANG BẬT (Custom)' : 'ĐANG TẮT (Mặc định)'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-400">
+                      {customWhatsNewEnabled
+                        ? 'Người chơi đang thấy nội dung bảng tin Custom bạn chỉnh sửa bên dưới.'
+                        : 'Đang hiển thị Bảng tin Mặc định của game (Event 10.000 Xu & các mục cập nhật). Bật lên nếu bạn muốn ghi đè bằng bảng tin riêng.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busyToggleCustomWn}
+                    onClick={() => void handleToggleCustomWhatsNew()}
+                    className={`min-h-[40px] px-4 rounded-lg text-xs font-bold uppercase shrink-0 transition-colors disabled:opacity-50 ${
+                      customWhatsNewEnabled
+                        ? 'bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200'
+                        : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
+                    }`}
+                  >
+                    {busyToggleCustomWn
+                      ? 'Đang đổi...'
+                      : customWhatsNewEnabled
+                        ? 'Tắt Custom (Về Mặc Định)'
+                        : 'Bật Bảng Tin Custom'}
                   </button>
                 </div>
 

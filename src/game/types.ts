@@ -5,7 +5,8 @@ export type GameMode =
   | 'practice'
   | 'online_host'
   | 'online_guest'
-  | 'online_spectator';
+  | 'online_spectator'
+  | 'online_server';
 export type BotDifficulty = 'easy' | 'normal' | 'hard' | 'expert';
 export type GraphicsQuality = 'potato' | 'low' | 'medium' | 'high';
 export type OnlineTeamSize = 1 | 2 | 3 | 4;
@@ -397,6 +398,7 @@ export interface MatchResult {
     platformsBroken?: number;
   };
   coinsEarned: number;
+  ticketsEarned?: number;
   coinBreakdown: { label: string; amount: number }[];
   unlockedAchievements: string[];
   p1MinHpPct?: number;
@@ -416,6 +418,7 @@ export interface MatchResult {
   teamBlueNames?: string[];
   highlights?: ComboHighlightClip[];
   matchToken?: string;
+  matchId?: string;
 }
 
 export interface ReplayFrame {
@@ -467,7 +470,7 @@ export interface AchievementDef {
   titleRewardId?: string;
 }
 
-export type SkinRarity = 'common' | 'rare' | 'epic' | 'legendary';
+export type SkinRarity = 'common' | 'rare' | 'epic' | 'legendary' | 'mythical';
 export type SkinBuffStat =
   | 'hp'
   | 'damage'
@@ -476,11 +479,12 @@ export type SkinBuffStat =
   | 'critRate'
   | 'cdr'
   | 'hpRegen'
-  | 'lifesteal';
+  | 'lifesteal'
+  | 'jump';
 
 export interface SkinBuffEntry {
   stat: SkinBuffStat;
-  value: number; // strictly clamped 0.01..0.08 (hpRegen: 0.01..0.08 => +1..+8 HP/s)
+  value: number; // clamped 0.01..0.18 (hpRegen: 0.01..0.18 => +1..+18 HP/s)
 }
 
 export interface CharacterSkinDef {
@@ -489,12 +493,13 @@ export interface CharacterSkinDef {
   name: string;
   rarity: SkinRarity;
   buffStat: SkinBuffStat;
-  buffValue: number; // primary buff clamped 0.01..0.08
-  buffs: SkinBuffEntry[]; // full multi-stat buffs (1 for common, 2 for rare, 3 for epic, 5 for legendary)
+  buffValue: number; // primary buff clamped 0.01..0.18
+  buffs: SkinBuffEntry[]; // full multi-stat buffs (1 common, 2 rare, 3 epic, 5 legendary, 7 mythical)
   primaryColor: string;
   secondaryColor: string;
   accentColor: string;
   auraColor: string;
+  useDefaultModel?: boolean;
 }
 
 export interface RaidContributionEntry {
@@ -505,8 +510,9 @@ export interface RaidContributionEntry {
   mechanicScore: number;
   supportScore: number;
   survived: boolean;
-  shareRatio: number; // strictly clamped <= 0.60
+  shareRatio: number;
   coinsAwarded: number;
+  ticketsAwarded?: number;
 }
 
 export interface CharacterMatchSummary {
@@ -524,6 +530,9 @@ export interface RecentMatchSummary {
   maxCombo: number;
   timestamp: number;
   isRaid?: boolean;
+  hasBestCombo?: boolean;
+  bestComboHits?: number;
+  bestComboDamage?: number;
 }
 
 export type LeaderboardCategory = 'rank' | 'wins' | 'raid_speed' | 'combo' | 'achievements';
@@ -562,6 +571,7 @@ export interface PublicPlayerProfile {
   } | null;
   unlockedAchievements: string[];
   unlockedTitles: string[];
+  showcaseSkins?: string[];
   recentMatches: RecentMatchSummary[];
 }
 
@@ -593,6 +603,7 @@ export interface WhatsNewPayload {
   giftTitle?: string;
   giftSubtitle?: string;
   giftCodes?: WhatsNewGiftCodeEntry[];
+  customEnabled?: boolean;
 }
 
 export interface CharacterUpgradeProgress {
@@ -679,6 +690,7 @@ export interface SaveData {
   skinTickets: number;
   skinGachaPity: number;
   skinGachaLegendaryPity: number;
+  skinGachaMythicalPity?: number;
   unlockedTitles: string[];
   equippedTitle: string;
   profileHidden: boolean;
@@ -692,6 +704,8 @@ export interface SaveData {
   redeemedCodes?: string[];
   dailyWheel?: DailyWheelState;
   bossDaily?: BossDailyState;
+  favoriteCharacters?: string[];
+  showcaseSkins?: string[];
 }
 
 export type RemoteInputFlags = Record<ControlAction, boolean>;

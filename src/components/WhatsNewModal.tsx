@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { X, Sparkles, Gift, Copy, Check, ArrowRight, Pencil } from 'lucide-react';
+import { X, Sparkles, Gift, Copy, Check, ArrowRight, Pencil, Clock } from 'lucide-react';
 import { soundEngine } from '../game/audio';
 import { copyTextToClipboard } from '../game/clipboard';
 import { socialClient } from '../game/socialClient';
@@ -7,6 +7,7 @@ import type { WhatsNewGiftCodeEntry, WhatsNewPayload, WhatsNewSectionPayload } f
 
 interface WhatsNewModalProps {
   onClose: () => void;
+  onHideForOneHour?: () => void;
   onGoToCredits: () => void;
   onOpenAdminEditor?: () => void;
 }
@@ -19,10 +20,29 @@ const BADGE_COLOR_CLASSES: Record<WhatsNewSectionPayload['badgeColor'], string> 
 };
 
 const DEFAULT_WHATS_NEW: WhatsNewPayload = {
-  version: 'UPDATE 8 · RAID & SKIN GACHA',
-  subtitle: 'BẢN CẬP NHẬT HẮC ĐẾ HƯ KHÔNG · FRX ARENA',
+  version: 'UPDATE 8.5 · EVENT ĐUA TOP 10K XU',
+  subtitle: 'EVENT ĐUA TOP 10.000 XU (1/1/2026) · TƯỚNG YÊU THÍCH · HẮC ĐẾ HƯ KHÔNG',
   updatedAt: 0,
   sections: [
+    {
+      badge: 'EVENT · 10.000 XU',
+      badgeColor: 'amber',
+      title: 'Event Đua Top Bảng Xếp Hạng · Giải Thưởng 10.000 Xu (Kết thúc 1/1/2026)',
+      items: [
+        'Sự kiện Đua Top Bảng Xếp Hạng toàn máy chủ — người chơi giữ hạng Top cao nhất sẽ nhận giải thưởng lớn 10.000 Xu!',
+        'Thời gian kết thúc sự kiện: 1/1/2026 — hãy tích cực leo Rank, cày Số Thắng & săn kỷ lục Clear Raid ngay từ bây giờ.',
+      ],
+    },
+    {
+      badge: 'CẬP NHẬT MỚI',
+      badgeColor: 'emerald',
+      title: 'Tướng Yêu Thích, Camera Mobile Rộng & Nâng Cấp Online',
+      items: [
+        'Đánh dấu Ngôi sao (★) Tướng Yêu Thích để tự động chọn sẵn khi vào Play Battle & Phòng Online.',
+        'Đẩy tướng đủ điều kiện nâng cấp lên ô đầu tiên trong Shop, bổ sung hiệu ứng ăn mừng nhập Giftcode thành công & zoom camera rộng hơn trên điện thoại.',
+        'Áp dụng giới hạn 3 lượt Boss/ngày cho Online Co-op Raid Boss, chặn trùng tên khi vào phòng/vào trận & sửa lỗi thừa nhân vật khi mời bạn.',
+      ],
+    },
     {
       badge: 'BOSS RIÊNG · 4 PHA',
       badgeColor: 'rose',
@@ -61,6 +81,7 @@ const PUBLIC_UPDATE_CODES: WhatsNewGiftCodeEntry[] = [
 
 export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
   onClose,
+  onHideForOneHour,
   onGoToCredits,
   onOpenAdminEditor,
 }) => {
@@ -226,21 +247,34 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
 
         {/* Footer */}
         <div className="px-5 py-3.5 border-t border-slate-800 bg-[#0F131F] flex flex-wrap items-center justify-between gap-2">
-          {isAdminUnlocked && onOpenAdminEditor ? (
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.playSfx('click');
-                onOpenAdminEditor();
-              }}
-              className="px-3.5 min-h-[40px] rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/50 text-amber-300 text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap"
-            >
-              <Pencil className="w-3.5 h-3.5" />
-              Sửa Bảng &amp; Code (Admin)
-            </button>
-          ) : (
-            <span />
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {isAdminUnlocked && onOpenAdminEditor && (
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playSfx('click');
+                  onOpenAdminEditor();
+                }}
+                className="px-3.5 min-h-[40px] rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/50 text-amber-300 text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                Sửa Bảng &amp; Code (Admin)
+              </button>
+            )}
+            {onHideForOneHour && (
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playSfx('click');
+                  onHideForOneHour();
+                }}
+                className="px-3.5 min-h-[40px] rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap"
+              >
+                <Clock className="w-3.5 h-3.5 text-slate-300" />
+                Không hiển thị lại trong 1 giờ tới
+              </button>
+            )}
+          </div>
           <button
             onClick={() => {
               soundEngine.playSfx('click');

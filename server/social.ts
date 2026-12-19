@@ -3,7 +3,7 @@ import type { Server, Socket } from 'socket.io';
 import { mergeBossDaily, sanitizeBossDaily } from '../src/game/bossDaily';
 import { CHARACTERS } from '../src/game/characters';
 import { syncMissionPeriods } from '../src/game/missions';
-import { RANK_BALANCE, getBossWinRankPoints } from '../src/game/ranks';
+import { RANK_BALANCE, getBossWinRankPoints, getBotWinRankPoints } from '../src/game/ranks';
 import {
   ACCESSORIES,
   ACHIEVEMENTS,
@@ -17,11 +17,13 @@ import {
   getResolvedSkinBuffs,
   rollSkinGachaServer,
   sanitizeEquippedSkins,
+  sanitizeShowcaseSkins,
   SKIN_BY_ID,
 } from '../src/game/skins';
 import { STARTER_CHARACTER_IDS } from '../src/game/storage';
 import type {
   CharacterSkinDef,
+  ComboHighlightClip,
   BossDailyState,
   DailyWheelState,
   LeaderboardCategory,
@@ -48,6 +50,7 @@ import {
   exportDbSnapshotJson,
   findSessionByToken,
   getAccountCount,
+  getAdminCustomWhatsNewDraft,
   getAllGiftCodes,
   getAllUsers,
   getDbStorageInfo,
@@ -56,6 +59,7 @@ import {
   getEventsState,
   getGiftCode,
   getLeaderboardEntries,
+  getMatchComboClip,
   getUserById,
   getUserByUsername,
   getWhatsNewState,
@@ -65,11 +69,14 @@ import {
   restoreDbSnapshotFromJson,
   sanitizeDailyWheel,
   sanitizeUserStats,
+  saveMatchComboClip,
   scheduleSave,
+  setCustomWhatsNewEnabled,
   setWhatsNewState,
   setX2CoinBoost,
   toPublicPlayerProfile,
   upsertGiftCode,
+  userHasRecentMatch,
   verifyPassword,
 } from './db';
 
@@ -138,6 +145,7 @@ export interface CloudProfileSyncData {
   skinTickets: number;
   skinGachaPity: number;
   skinGachaLegendaryPity: number;
+  skinGachaMythicalPity?: number;
   unlockedAchievements: string[];
   fastestRaidMs: number | null;
   highestCombo: number;
@@ -149,6 +157,8 @@ export interface CloudProfileSyncData {
   accessoryLevels: Record<string, number>;
   equippedP1Accessories: string[];
   equippedP2Accessories: string[];
+  favoriteCharacters: string[];
+  showcaseSkins?: string[];
   stats: PlayerStats;
   missions: MissionState;
   redeemedCodes: string[];
@@ -169,6 +179,7 @@ interface AckResult {
   accounts?: number;
   events?: DbEventsState;
   whatsNew?: WhatsNewPayload;
+  adminWhatsNewDraft?: WhatsNewPayload;
   giftCode?: DbGiftCode;
   giftCodes?: DbGiftCode[];
   users?: AdminUserSummary[];
@@ -186,6 +197,8 @@ interface AckResult {
   ownedSkins?: string[];
   equippedSkins?: Record<string, string>;
   rankDelta?: number;
+  matchId?: string;
+  comboClip?: ComboHighlightClip | null;
   storageInfo?: DbStorageInfo;
   json?: string;
   filename?: string;
@@ -292,6 +305,7 @@ export function toCloudProfileSyncData(user: DbUser): CloudProfileSyncData {
     skinTickets: user.skinTickets,
     skinGachaPity: user.skinGachaPity,
     skinGachaLegendaryPity: user.skinGachaLegendaryPity,
+    skinGachaMythicalPity: user.skinGachaMythicalPity || 0,
     unlockedAchievements: [...user.unlockedAchievements],
     fastestRaidMs: user.fastestRaidMs,
     highestCombo: user.highestCombo,
@@ -303,6 +317,8 @@ export function toCloudProfileSyncData(user: DbUser): CloudProfileSyncData {
     accessoryLevels: { ...user.accessoryLevels },
     equippedP1Accessories: [...user.equippedP1Accessories],
     equippedP2Accessories: [...user.equippedP2Accessories],
+    favoriteCharacters: [...(user.favoriteCharacters || [])].slice(-1),
+    showcaseSkins: sanitizeShowcaseSkins(user.showcaseSkins, user.ownedSkins),
     stats: sanitizeUserStats(
       user.stats,
       user.wins,
@@ -336,12 +352,14 @@ export interface ServerValidatedMatchInput {
   bossNoHpLost?: boolean;
   raidNoDeaths?: boolean;
   coinsAwarded?: number;
+  ticketsAwarded?: number;
+  matchId?: string;
 }
 
 export function recordServerValidatedMatchResult(
   user: DbUser,
   input: ServerValidatedMatchInput
-): { rankDelta: number; unlockedTitles: string[]; unlockedAchievements: string[] } {
+): { rankDelta: number; unlockedTitles: string[]; unlockedAchievements: string[]; matchId: string } {
   const now = Date.now();
   ensureUserPeriodKeys(user, now);
 
@@ -392,7 +410,7 @@ export function recordServerValidatedMatchResult(
   } else if (mode === 'boss' && input.won) {
     rankDelta = getBossWinRankPoints(input.botDifficulty, Boolean(input.bossNoHpLost));
   } else if (mode === 'vs_bot' && input.won && input.botDifficulty && input.botDifficulty !== 'easy') {
-    rankDelta = input.botDifficulty === 'expert' ? 18 : input.botDifficulty === 'hard' ? 12 : 7;
+    rankDelta = getBotWinRankPoints(input.botDifficulty);
   }
   if (rankDelta !== 0) {
     user.rankPoints = Math.max(0, user.rankPoints + rankDelta);
@@ -447,8 +465,12 @@ export function recordServerValidatedMatchResult(
   }
 
   // Record Recent Match
+  const matchRecordId =
+    typeof input.matchId === 'string' && input.matchId.trim().length > 0
+      ? input.matchId.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32)
+      : crypto.randomUUID().slice(0, 10);
   user.recentMatches.unshift({
-    id: crypto.randomUUID().slice(0, 10),
+    id: matchRecordId,
     mode,
     charId: input.charId,
     oppCharId: input.oppCharId,
@@ -463,10 +485,23 @@ export function recordServerValidatedMatchResult(
   }
 
   if (typeof input.coinsAwarded === 'number' && input.coinsAwarded > 0) {
-    const maxAwardCap = mode === 'boss' || input.isRaid ? 15000 : 2500;
+    const maxAwardCap = mode === 'boss' || input.isRaid ? 4000 : 2500;
     const awarded = Math.min(maxAwardCap, Math.floor(input.coinsAwarded));
     user.coins = Math.min(9999999, user.coins + awarded);
     user.stats.totalCoinsEarned = Math.min(99999999, (user.stats.totalCoinsEarned || 0) + awarded);
+  }
+  const bossTicketBonus =
+    typeof input.ticketsAwarded === 'number' && input.ticketsAwarded > 0
+      ? Math.min(20, Math.floor(input.ticketsAwarded))
+      : mode === 'boss' && input.won
+        ? diff === 'expert'
+          ? 10
+          : diff === 'hard'
+            ? 5
+            : 0
+        : 0;
+  if (bossTicketBonus > 0) {
+    user.skinTickets = Math.min(999, (user.skinTickets || 0) + bossTicketBonus);
   }
   user.stats.highestCombo = Math.max(user.stats.highestCombo || 0, user.highestCombo);
   user.stats.unlockedAchievements = Array.from(new Set([...(user.stats.unlockedAchievements || []), ...user.unlockedAchievements]));
@@ -478,6 +513,7 @@ export function recordServerValidatedMatchResult(
     rankDelta,
     unlockedTitles: newlyUnlockedTitles,
     unlockedAchievements: newlyUnlockedAch,
+    matchId: matchRecordId,
   };
 }
 
@@ -673,6 +709,7 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
       giftCodes: getAllGiftCodes(),
       events: getEventsState(),
       whatsNew: getWhatsNewState(),
+      adminWhatsNewDraft: getAdminCustomWhatsNewDraft(),
       storageInfo: getDbStorageInfo(),
     };
     for (const sid of adminSockets) {
@@ -1257,6 +1294,7 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
         giftCodes: getAllGiftCodes(),
         events: getEventsState(),
         whatsNew: getWhatsNewState(),
+        adminWhatsNewDraft: getAdminCustomWhatsNewDraft(),
         storageInfo: getDbStorageInfo(),
       });
     });
@@ -1272,6 +1310,7 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
         giftCodes: getAllGiftCodes(),
         events: getEventsState(),
         whatsNew: getWhatsNewState(),
+        adminWhatsNewDraft: getAdminCustomWhatsNewDraft(),
         storageInfo: getDbStorageInfo(),
       });
     });
@@ -1328,6 +1367,7 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
         giftCodes: getAllGiftCodes(),
         events: getEventsState(),
         whatsNew: getWhatsNewState(),
+        adminWhatsNewDraft: getAdminCustomWhatsNewDraft(),
         storageInfo: getDbStorageInfo(),
       });
     });
@@ -1465,7 +1505,7 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
         ack?.({ ok: false, error: 'Vui lòng nhập tiêu đề phiên bản và ít nhất 1 mục.' });
         return;
       }
-      const cleanSections = rawSections.slice(0, 6).map((s) => {
+      const cleanSections = rawSections.slice(0, 10).map((s) => {
         const sec = s && typeof s === 'object' ? (s as Record<string, unknown>) : {};
         const bc = sec.badgeColor;
         const badgeColor: 'amber' | 'sky' | 'emerald' | 'rose' =
@@ -1519,7 +1559,38 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
       });
       io.emit('whatsnew:state', updated);
       emitAdminStateToAdmins();
-      ack?.({ ok: true, whatsNew: updated, message: 'Đã cập nhật bảng Có Gì Mới!' });
+      ack?.({
+        ok: true,
+        whatsNew: updated,
+        adminWhatsNewDraft: getAdminCustomWhatsNewDraft(),
+        message: updated.customEnabled
+          ? 'Đã lưu & áp dụng bảng tin Custom!'
+          : 'Đã lưu nháp bảng tin Custom (hiện đang TẮT — bật Custom để hiển thị cho người chơi).',
+      });
+    });
+
+    socket.on('admin:toggle_custom_whats_new', (payload: unknown, ack?: (res: AckResult) => void) => {
+      if (!adminSockets.has(socket.id)) {
+        ack?.({ ok: false, error: 'Chưa xác thực quyền Admin.' });
+        return;
+      }
+      if (!checkRateLimitFallback(socket.id, 'admin_wn_toggle', 15, 60000)) {
+        ack?.({ ok: false, error: 'Thao tác quá nhanh.' });
+        return;
+      }
+      const p = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+      const enabled = Boolean(p.enabled);
+      const updated = setCustomWhatsNewEnabled(enabled);
+      io.emit('whatsnew:state', updated);
+      emitAdminStateToAdmins();
+      ack?.({
+        ok: true,
+        whatsNew: updated,
+        adminWhatsNewDraft: getAdminCustomWhatsNewDraft(),
+        message: enabled
+          ? 'Đã BẬT bảng tin Custom "Có gì mới?" cho toàn server!'
+          : 'Đã TẮT bảng tin Custom — hiển thị bảng tin mặc định của game.',
+      });
     });
 
     socket.on('admin:send_alert', (payload: unknown, ack?: (res: AckResult) => void) => {
@@ -1574,9 +1645,11 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
         me.coins = Math.max(0, Math.min(9999999, Math.floor(p.coins)));
       }
       if (Array.isArray(p.unlockedCharacters)) {
+        // Hợp nhất (union) với dữ liệu server: client cũ/stale không thể làm mất tướng đã mở.
         me.unlockedCharacters = Array.from(
           new Set([
             ...STARTER_CHARACTER_IDS,
+            ...me.unlockedCharacters,
             ...p.unlockedCharacters.filter(
               (id): id is string => typeof id === 'string' && VALID_CHAR_IDS.has(id)
             ),
@@ -1588,7 +1661,11 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
         for (const cid of me.unlockedCharacters) {
           const raw = Number((p.characterLevels as Record<string, unknown>)[cid]);
           if (Number.isFinite(raw)) {
-            nextCharLvls[cid] = Math.max(1, Math.min(MAX_CHARACTER_LEVEL, Math.floor(raw)));
+            // Cấp tướng chỉ tăng, không bao giờ bị client stale kéo xuống.
+            nextCharLvls[cid] = Math.max(
+              nextCharLvls[cid] || 1,
+              Math.min(MAX_CHARACTER_LEVEL, Math.max(1, Math.floor(raw)))
+            );
           } else {
             nextCharLvls[cid] = Math.max(1, nextCharLvls[cid] || 1);
           }
@@ -1597,11 +1674,12 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
       }
       if (Array.isArray(p.unlockedAccessories)) {
         me.unlockedAccessories = Array.from(
-          new Set(
-            p.unlockedAccessories.filter(
+          new Set([
+            ...me.unlockedAccessories,
+            ...p.unlockedAccessories.filter(
               (id): id is string => typeof id === 'string' && VALID_ACC_IDS.has(id)
-            )
-          )
+            ),
+          ])
         );
       }
       if (p.accessoryLevels && typeof p.accessoryLevels === 'object') {
@@ -1609,7 +1687,10 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
         for (const aid of me.unlockedAccessories) {
           const raw = Number((p.accessoryLevels as Record<string, unknown>)[aid]);
           if (Number.isFinite(raw)) {
-            nextAccLvls[aid] = Math.max(1, Math.min(MAX_ACCESSORY_LEVEL, Math.floor(raw)));
+            nextAccLvls[aid] = Math.max(
+              nextAccLvls[aid] || 1,
+              Math.min(MAX_ACCESSORY_LEVEL, Math.max(1, Math.floor(raw)))
+            );
           } else {
             nextAccLvls[aid] = Math.max(1, nextAccLvls[aid] || 1);
           }
@@ -1637,16 +1718,29 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
       if (p.equippedSkins && typeof p.equippedSkins === 'object') {
         me.equippedSkins = sanitizeEquippedSkins(p.equippedSkins, me.ownedSkins);
       }
+      if (Array.isArray(p.favoriteCharacters)) {
+        me.favoriteCharacters = Array.from(
+          new Set(
+            p.favoriteCharacters.filter(
+              (id): id is string => typeof id === 'string' && VALID_CHAR_IDS.has(id)
+            )
+          )
+        ).slice(-1);
+      }
+      if (Array.isArray(p.showcaseSkins)) {
+        me.showcaseSkins = sanitizeShowcaseSkins(p.showcaseSkins, me.ownedSkins);
+      }
       if (p.missions && typeof p.missions === 'object') {
         me.missions = syncMissionPeriods(p.missions as MissionState);
       }
       if (Array.isArray(p.redeemedCodes)) {
         me.redeemedCodes = Array.from(
-          new Set(
-            p.redeemedCodes
+          new Set([
+            ...me.redeemedCodes,
+            ...p.redeemedCodes
               .filter((c): c is string => typeof c === 'string' && c.trim().length > 0)
-              .map((c) => c.trim().slice(0, 64))
-          )
+              .map((c) => c.trim().slice(0, 64)),
+          ])
         ).slice(0, 100);
       }
       if (p.dailyWheel && typeof p.dailyWheel === 'object') {
@@ -1674,6 +1768,24 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
         }
         me.unlockedAchievements = Array.from(mergedAch);
         incomingStats.unlockedAchievements = [...me.unlockedAchievements];
+        // Các bộ đếm tích luỹ chỉ tăng: client stale không được ghi đè số liệu server đã xác thực.
+        const prevStats = me.stats;
+        if (prevStats) {
+          incomingStats.matchesPlayed = Math.max(incomingStats.matchesPlayed, prevStats.matchesPlayed || 0);
+          incomingStats.matchesWon = Math.max(incomingStats.matchesWon, prevStats.matchesWon || 0);
+          incomingStats.totalKills = Math.max(incomingStats.totalKills, prevStats.totalKills || 0);
+          incomingStats.highestCombo = Math.max(incomingStats.highestCombo, prevStats.highestCombo || 0);
+          incomingStats.totalDamageDealt = Math.max(incomingStats.totalDamageDealt, prevStats.totalDamageDealt || 0);
+          incomingStats.totalCrits = Math.max(incomingStats.totalCrits, prevStats.totalCrits || 0);
+          incomingStats.totalCoinsEarned = Math.max(incomingStats.totalCoinsEarned, prevStats.totalCoinsEarned || 0);
+          incomingStats.expertWins = Math.max(incomingStats.expertWins ?? 0, prevStats.expertWins || 0);
+          incomingStats.bossExpertWins = Math.max(incomingStats.bossExpertWins ?? 0, prevStats.bossExpertWins || 0);
+          const mergedExpert: Record<string, number> = { ...(prevStats.expertWinsByChar || {}) };
+          for (const [cid, n] of Object.entries(incomingStats.expertWinsByChar || {})) {
+            mergedExpert[cid] = Math.max(Number(n) || 0, mergedExpert[cid] || 0);
+          }
+          incomingStats.expertWinsByChar = mergedExpert;
+        }
         me.stats = incomingStats;
         me.highestCombo = Math.max(me.highestCombo, incomingStats.highestCombo);
       }
@@ -1731,6 +1843,9 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
           ack?.({ ok: false, error: 'Bạn chưa mở khóa danh hiệu này.' });
           return;
         }
+      }
+      if (Array.isArray(p.showcaseSkins)) {
+        me.showcaseSkins = sanitizeShowcaseSkins(p.showcaseSkins, me.ownedSkins);
       }
       scheduleSave();
       ack?.({ ok: true, cloudProfile: toCloudProfileSyncData(me), publicProfile: toPublicPlayerProfile(me, true) });
@@ -1818,7 +1933,8 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
           me.ownedSkins,
           me.skinGachaPity,
           me.skinGachaLegendaryPity,
-          forceUncommonPlus
+          forceUncommonPlus,
+          me.skinGachaMythicalPity || 0
         );
         const safeBuffs = getResolvedSkinBuffs(res.skin);
         const clampedBuff = clampSkinBuffValue(res.skin.buffValue, res.skin.rarity);
@@ -1832,6 +1948,7 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
         }
         me.skinGachaPity = res.nextEpicPity;
         me.skinGachaLegendaryPity = res.nextLegendaryPity;
+        me.skinGachaMythicalPity = res.nextMythicalPity;
         const isNew = !res.isDuplicate;
         let duplicateCoins = 0;
         if (isNew) {
@@ -1842,7 +1959,9 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
           totalRefundCoins += duplicateCoins;
         }
         if (
-          (safeSkin.rarity === 'legendary' || me.ownedSkins.length >= 8) &&
+          (safeSkin.rarity === 'legendary' ||
+            safeSkin.rarity === 'mythical' ||
+            me.ownedSkins.length >= 8) &&
           !me.unlockedTitles.includes('title_skin_collector')
         ) {
           me.unlockedTitles.push('title_skin_collector');
@@ -1954,15 +2073,69 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
         roundWonAtLowHp3: Boolean(p.roundWonAtLowHp3),
         bossNoHpLost: Boolean(p.bossNoHpLost),
         coinsAwarded: Number.isFinite(Number(p.coinsEarned))
-          ? Math.max(0, Math.min(mode === 'boss' ? 15000 : 1200, Math.floor(Number(p.coinsEarned))))
+          ? Math.max(0, Math.min(mode === 'boss' ? 4000 : 1200, Math.floor(Number(p.coinsEarned))))
           : 0,
       });
 
+      emitCloudProfileToUser(me.id);
       ack?.({
         ok: true,
         rankDelta: recorded.rankDelta,
+        matchId: recorded.matchId,
         cloudProfile: toCloudProfileSyncData(me),
       });
+    });
+
+    socket.on('match:upload_combo_clip', (payload: unknown, ack?: (res: AckResult) => void) => {
+      const me = getAuthedUser(socket);
+      if (!me) {
+        ack?.({ ok: false, error: 'Cần đăng nhập để lưu clip combo.' });
+        return;
+      }
+      if (!checkSlidingLimit(`clip_up:${me.id}`, 12, 60000)) {
+        ack?.({ ok: false, error: 'Gửi clip quá nhanh.' });
+        return;
+      }
+      const p = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+      const matchId = typeof p.matchId === 'string' ? p.matchId.trim() : '';
+      if (!matchId || !userHasRecentMatch(me, matchId)) {
+        ack?.({ ok: false, error: 'Không tìm thấy trận đấu hợp lệ để gắn clip.' });
+        return;
+      }
+      const saved = saveMatchComboClip(matchId, p.clip);
+      if (!saved.ok) {
+        ack?.({ ok: false, error: 'Dữ liệu clip combo không hợp lệ hoặc quá lớn.' });
+        return;
+      }
+      ack?.({ ok: true, matchId });
+    });
+
+    socket.on('match:get_combo_clip', (payload: unknown, ack?: (res: AckResult) => void) => {
+      if (!checkSlidingLimit(`clip_get:${socket.id}`, 40, 60000)) {
+        ack?.({ ok: false, error: 'Tải clip quá nhanh.' });
+        return;
+      }
+      const p = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+      const matchId = typeof p.matchId === 'string' ? p.matchId.trim() : '';
+      const targetUserId = typeof p.userId === 'string' ? p.userId.trim() : '';
+      if (!matchId) {
+        ack?.({ ok: false, error: 'Thiếu mã trận đấu.' });
+        return;
+      }
+      if (targetUserId) {
+        const target = getUserById(targetUserId);
+        const me = getAuthedUser(socket);
+        if (target && target.profileHidden && me?.id !== target.id) {
+          ack?.({ ok: false, error: 'Người chơi này đang ẩn hồ sơ.' });
+          return;
+        }
+      }
+      const clip = getMatchComboClip(matchId);
+      if (!clip) {
+        ack?.({ ok: false, error: 'Chưa có clip Best Combo cho trận đấu này.' });
+        return;
+      }
+      ack?.({ ok: true, comboClip: clip });
     });
 
     socket.on('disconnect', () => {

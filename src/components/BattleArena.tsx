@@ -26,7 +26,7 @@ import { GameEngine } from '../game/engine';
 import { getCharacterById } from '../game/characters';
 import { RAID_BOSS_ID, RAID_BOSS_PHASE_SKILLS } from '../game/raidBoss';
 import { getBossAttemptsLeft } from '../game/bossDaily';
-import { getBossWinRankPoints } from '../game/ranks';
+import { getBossWinRankPoints, getBotWinRankPoints } from '../game/ranks';
 import { formatKeyCode } from '../game/storage';
 import { WEATHER_CATALOG } from '../game/weather';
 import { soundEngine } from '../game/audio';
@@ -49,7 +49,6 @@ import {
   NetBattleSnapshot,
   OnlineChatMessage,
   RemoteInputFlags,
-  RemoteInputPacket,
   SaveData,
   TouchControlsSettings,
 } from '../game/types';
@@ -88,14 +87,37 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   const isOnlineHost = config.mode === 'online_host';
   const isOnlineGuest = config.mode === 'online_guest';
   const isOnlineSpectator = config.mode === 'online_spectator';
-  const isOnline = isOnlineHost || isOnlineGuest || isOnlineSpectator;
+  const isOnlinePlayer = isOnlineHost || isOnlineGuest;
+  const isOnline = isOnlinePlayer || isOnlineSpectator;
 
   // Boss solo: mỗi lần đấu lại cũng tính 1 lượt trong giới hạn mỗi ngày.
   const isSoloBoss = config.mode === 'boss';
+  const isSoloVerifiedMode = config.mode === 'vs_bot' || config.mode === 'boss';
+  const matchTokenRef = useRef<string | undefined>(config.matchToken);
+  useEffect(() => {
+    matchTokenRef.current = config.matchToken;
+  }, [config.matchToken]);
   const bossRematchBlocked = isSoloBoss && getBossAttemptsLeft(saveData.bossDaily) <= 0;
   const requestRematch = () => {
     if (bossRematchBlocked) return;
     if (isSoloBoss) onConsumeBossAttempt?.();
+    if (isSoloVerifiedMode && socialClient.getState().user) {
+      void (async () => {
+        try {
+          const res = await Promise.race([
+            socialClient.issueMatchToken(),
+            new Promise<{ ok: false }>((resolve) => setTimeout(() => resolve({ ok: false }), 2000)),
+          ]);
+          if ('matchToken' in res && res.ok && res.matchToken) {
+            matchTokenRef.current = res.matchToken;
+          }
+        } catch {
+          // Keep proceeding with rematch even if token request fails
+        }
+        setRematchCounter((c) => c + 1);
+      })();
+      return;
+    }
     setRematchCounter((c) => c + 1);
   };
 
@@ -175,17 +197,16 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     try {
       engine = new GameEngine(
         canvas,
-        config,
+        isSoloVerifiedMode ? { ...config, matchToken: matchTokenRef.current } : config,
         settings,
         saveData,
         (snapshot) => setHud(snapshot),
         (result) => {
           matchEndedRef.current = true;
-          if (isOnlineHost && engine) {
-            onlineClient.sendSnapshot(engine.exportNetSnapshot());
-            onlineClient.sendMatchOver({ ...result, highlights: undefined });
-          }
-          let finalResult = result;
+          let finalResult =
+            isSoloVerifiedMode && matchTokenRef.current && !result.matchToken
+              ? { ...result, matchToken: matchTokenRef.current }
+              : result;
           if (socialClient.getState().events.x2CoinBoost && result.coinsEarned > 0) {
             finalResult = {
               ...result,
@@ -244,72 +265,59 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         })
       );
 
-      if (isOnlineHost) {
-        unsubs.push(
-          onlineClient.onEvent<RemoteInputPacket>('battle:input', (pkt) => {
-            engine?.setRemoteInput(pkt);
-          })
-        );
-        engine.setOnHostSnapshot((snap) => {
-          if (!matchEndedRef.current) {
-            onlineClient.sendSnapshot(snap);
+      let seq = 0;
+      let lastSentAt = 0;
+      let prevActions: RemoteInputFlags | null = null;
+
+      const cachedSnap = onlineClient.getLastSnapshot();
+      if (
+        cachedSnap &&
+        !cachedSnap.isMatchOver &&
+        cachedSnap.fighters.some((f) => f.hp > 0)
+      ) {
+        engine.applyNetSnapshot(cachedSnap);
+      }
+
+      unsubs.push(
+        onlineClient.onEvent<NetBattleSnapshot>('battle:snapshot', (snap) => {
+          engine?.applyNetSnapshot(snap);
+        })
+      );
+      unsubs.push(
+        onlineClient.onEvent<MatchResult>('battle:match_over', (res) => {
+          engine?.applyAuthoritativeMatchResult(res);
+        })
+      );
+
+      if (isOnlinePlayer) {
+        const flushLocalInput = (forceHeartbeat = false) => {
+          if (!engine || matchEndedRef.current) return;
+          const { actions, doubleTapDashDir } = engine.exportLocalInput();
+          const now = performance.now();
+          let changed = prevActions === null || doubleTapDashDir !== 0;
+          let anyHeld = false;
+          for (const k of Object.keys(actions) as ControlAction[]) {
+            if (actions[k]) anyHeld = true;
+            if (prevActions && actions[k] !== prevActions[k]) {
+              changed = true;
+            }
           }
-        });
-      } else if (isOnlineGuest || isOnlineSpectator) {
-        let seq = 0;
-        let lastSentAt = 0;
-        let prevActions: RemoteInputFlags | null = null;
+          const heartbeatMs = anyHeld ? 50 : 100;
+          if (changed || (forceHeartbeat && now - lastSentAt >= heartbeatMs)) {
+            prevActions = { ...actions };
+            lastSentAt = now;
+            onlineClient.sendInput({
+              seq: ++seq,
+              actions,
+              doubleTapDashDir,
+              fighterIndex: config.localPlayerIndex,
+              isHeartbeat: !changed,
+            });
+          }
+        };
 
-        const cachedSnap = onlineClient.getLastSnapshot();
-        if (
-          cachedSnap &&
-          !cachedSnap.isMatchOver &&
-          cachedSnap.fighters.some((f) => f.hp > 0)
-        ) {
-          engine.applyNetSnapshot(cachedSnap);
-        }
-
-        unsubs.push(
-          onlineClient.onEvent<NetBattleSnapshot>('battle:snapshot', (snap) => {
-            engine?.applyNetSnapshot(snap);
-          })
-        );
-        unsubs.push(
-          onlineClient.onEvent<MatchResult>('battle:match_over', (res) => {
-            engine?.applyAuthoritativeMatchResult(res);
-          })
-        );
-
-        if (isOnlineGuest) {
-          const flushLocalInput = (forceHeartbeat = false) => {
-            if (!engine || matchEndedRef.current) return;
-            const { actions, doubleTapDashDir } = engine.exportLocalInput();
-            const now = performance.now();
-            let changed = prevActions === null || doubleTapDashDir !== 0;
-            let anyHeld = false;
-            for (const k of Object.keys(actions) as ControlAction[]) {
-              if (actions[k]) anyHeld = true;
-              if (prevActions && actions[k] !== prevActions[k]) {
-                changed = true;
-              }
-            }
-            const heartbeatMs = anyHeld ? 50 : 100;
-            if (changed || (forceHeartbeat && now - lastSentAt >= heartbeatMs)) {
-              prevActions = { ...actions };
-              lastSentAt = now;
-              onlineClient.sendInput({
-                seq: ++seq,
-                actions,
-                doubleTapDashDir,
-                fighterIndex: config.localPlayerIndex,
-                isHeartbeat: !changed,
-              });
-            }
-          };
-
-          engine.setOnLocalInputChanged(() => flushLocalInput(false));
-          inputTimer = setInterval(() => flushLocalInput(true), 50);
-        }
+        engine.setOnLocalInputChanged(() => flushLocalInput(false));
+        inputTimer = setInterval(() => flushLocalInput(true), 50);
       }
     }
 
@@ -594,8 +602,6 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     if (!match) return null;
     return getMemberPing(match);
   };
-  const hostPingMs =
-    isOnline && onlineConn.room ? getMemberPing(onlineConn.room.host) : null;
   const p1PingMs = getPeerPing(0, onlineNames?.hostName);
   const p2PingMs = getPeerPing(1, onlineNames?.guestName);
   const pingChipTone = (ms: number | null) => {
@@ -908,9 +914,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                         <WifiOff className="w-2.5 h-2.5" />
                       )}
                       {onlineConn.connected
-                        ? `Bạn ${onlineConn.pingMs ?? '--'}ms${
-                            !isOnlineHost && hostPingMs !== null ? ` · Host ${hostPingMs}ms` : ''
-                          }`
+                        ? `Server ${onlineConn.pingMs ?? '--'}ms`
                         : 'RECONNECTING'}
                     </button>
                   )}
@@ -1290,7 +1294,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 )}
               </div>
 
-              {hud.raidState.activeTelegraph && (
+              {hud.raidState.activeTelegraph &&
+                hud.raidState.activeTelegraph.label &&
+                hud.raidState.activeTelegraph.label.trim().length > 0 && (
                 <div
                   className="max-w-md w-full px-3 py-1.5 rounded-lg bg-[#140B1A]/95 border-2 shadow-xl animate-pulse"
                   style={{ borderColor: hud.raidState.activeTelegraph.color }}
@@ -1825,12 +1831,23 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                   <Coins className="w-4 h-4 text-amber-400" />
                   Phần thưởng nhận được
                 </span>
-                <span className="font-mono-num">+{matchResult.coinsEarned} Coins</span>
+                <div className="flex items-center gap-3 font-mono-num">
+                  <span>+{matchResult.coinsEarned} Coins</span>
+                  {(matchResult.ticketsEarned || 0) > 0 && (
+                    <span className="text-fuchsia-300">+{matchResult.ticketsEarned} Vé Gacha</span>
+                  )}
+                </div>
               </div>
               <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-400">
                 {matchResult.coinBreakdown.map((b, i) => (
                   <span key={i}>
-                    {b.label}: <strong className="text-slate-200">+{b.amount}</strong>
+                    {b.amount > 0 ? (
+                      <>
+                        {b.label}: <strong className="text-slate-200">+{b.amount}</strong>
+                      </>
+                    ) : (
+                      b.label
+                    )}
                   </span>
                 ))}
               </div>
@@ -1844,6 +1861,17 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                   </span>
                 </div>
               )}
+              {matchResult.mode === 'vs_bot' &&
+                matchResult.winner === 'p1' &&
+                getBotWinRankPoints(matchResult.botDifficulty) > 0 && (
+                  <div className="text-xs font-bold text-sky-300">
+                    +{getBotWinRankPoints(matchResult.botDifficulty)} RP
+                    <span className="font-normal text-slate-400">
+                      {' '}
+                      (Thắng Bot {String(matchResult.botDifficulty).toUpperCase()})
+                    </span>
+                  </div>
+                )}
               {matchResult.unlockedAchievements.length > 0 && (
                 <div className="pt-1 flex items-center gap-1.5 text-xs text-emerald-400 font-semibold">
                   <Flame className="w-3.5 h-3.5" />
@@ -1864,14 +1892,14 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                     {matchResult.raidClearTimeMs
                       ? `Clear: ${(matchResult.raidClearTimeMs / 1000).toFixed(1)}s · `
                       : ''}
-                    Sàn 15% · Trần tối đa 60%/người
+                    Chia theo % Sát Thương · Trần tổng 4.000 Xu
                   </span>
                 </div>
                 <div className="space-y-1.5">
                   {matchResult.raidContributions.map((rc) => (
                     <div
                       key={`${rc.fighterIndex}_${rc.playerName}`}
-                      className="grid grid-cols-[minmax(0,1fr)_auto_auto] sm:grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-2 px-2.5 py-2 rounded-lg bg-[#141824] border border-slate-800 text-xs"
+                      className="grid grid-cols-[minmax(0,1fr)_auto_auto] sm:grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 px-2.5 py-2 rounded-lg bg-[#141824] border border-slate-800 text-xs"
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
@@ -1893,9 +1921,12 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                       <span className="px-2 py-0.5 rounded bg-fuchsia-500/15 border border-fuchsia-500/35 text-fuchsia-200 font-mono-num text-[11px] font-bold">
                         {Math.round(rc.shareRatio * 100)}%
                       </span>
-                      <span className="font-mono-num font-bold text-amber-300 text-right min-w-[64px]">
-                        +{rc.coinsAwarded} Xu
-                      </span>
+                      <div className="font-mono-num font-bold text-right min-w-[78px] leading-tight">
+                        <div className="text-amber-300">+{rc.coinsAwarded} Xu</div>
+                        {(rc.ticketsAwarded || 0) > 0 && (
+                          <div className="text-[10px] text-fuchsia-300">+{rc.ticketsAwarded} Vé</div>
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -2030,10 +2061,6 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 const isRoomHost = onlineConn.room?.host.id === m.id;
                 const pingVal = getMemberPing(m);
                 const jitterVal = getMemberJitter(m);
-                const e2eHostMs =
-                  !isRoomHost && pingVal !== null && hostPingMs !== null
-                    ? pingVal + hostPingMs
-                    : null;
                 const qualityLabel =
                   !m.connected
                     ? 'Mất kết nối'
@@ -2085,11 +2112,6 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                               Dao động ±{jitterVal}ms
                             </span>
                           )}
-                          {e2eHostMs !== null && m.connected && (
-                            <span className="font-mono-num text-sky-300">
-                              Đầu-cuối ↔ Host ~{e2eHostMs}ms
-                            </span>
-                          )}
                         </div>
                       </div>
                     </div>
@@ -2113,11 +2135,11 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 );
               })}
 
-              {!isOnlineHost && onlineConn.pingMs !== null && hostPingMs !== null && (
-                <div className="p-2.5 rounded-xl bg-sky-950/35 border border-sky-500/30 text-[11px] text-sky-200 flex items-center justify-between gap-2">
-                  <span>Tổng độ trễ tín hiệu (Bạn ↔ Máy chủ ↔ Host):</span>
+              {onlineConn.pingMs !== null && (
+                <div className="p-2.5 rounded-xl bg-emerald-950/35 border border-emerald-500/30 text-[11px] text-emerald-200 flex items-center justify-between gap-2">
+                  <span>Máy chủ xử lý trận đấu trực tiếp (Công bằng Host &amp; Guest):</span>
                   <span className="font-mono-num font-extrabold text-white">
-                    ~{onlineConn.pingMs + hostPingMs} ms
+                    Ping của bạn ~{onlineConn.pingMs} ms
                   </span>
                 </div>
               )}

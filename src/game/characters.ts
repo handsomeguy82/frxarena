@@ -1013,7 +1013,7 @@ export const CHARACTERS: CharacterDef[] = [
         cooldown: 6.0,
         damage: 115,
         element: 'physical',
-        description: 'Lao tới tung chuỗi đấm liên hoàn cực nhanh, giữ choáng (Stun) đối thủ suốt toàn bộ quá trình trúng đòn.',
+        description: 'Lao tới tung chuỗi đấm liên hoàn cực nhanh, vừa đấm vừa đẩy lùi và giữ choáng (Stun) đối thủ suốt toàn bộ quá trình trúng đòn.',
         rageDescription: 'Trảm: Tạo bão nhát cắt liên hoàn diện rộng chém nát đối thủ, thức thần và đạn bay tới trước mặt.',
         color: '#EF4444',
       },

@@ -2,28 +2,30 @@ import { CharacterSkinDef, SkinBuffEntry, SkinBuffStat, SkinRarity } from './typ
 
 export const SKIN_BALANCE = {
   MIN_BUFF_PCT: 0.01,
-  MAX_BUFF_PCT: 0.15,
+  MAX_BUFF_PCT: 0.18,
   GACHA_COST_COINS: 220,
   GACHA_COIN_COSTS: {
     1: 220,
     5: 1050,
     10: 1980,
   } as Record<1 | 5 | 10, number>,
-  GACHA_DUPLICATE_REFUND_COINS: 100,
+  GACHA_DUPLICATE_REFUND_COINS: 40,
   GACHA_DUPLICATE_REFUND_BY_RARITY: {
-    common: 100,
-    rare: 220,
-    epic: 450,
-    legendary: 1100,
+    common: 40,
+    rare: 88,
+    epic: 180,
+    legendary: 440,
+    mythical: 1000,
   } as Record<SkinRarity, number>,
   GACHA_EPIC_PITY: 40,
-  GACHA_LEGENDARY_PITY: 70,
+  GACHA_LEGENDARY_PITY: 100,
+  GACHA_MYTHICAL_PITY: 200,
   RARITY_META: {
     common: {
       label: 'Thường',
       minBuff: 0.01,
       maxBuff: 0.02,
-      weight: 60,
+      weight: 59.5,
       color: '#94A3B8',
       borderClass: 'border-slate-500/50 bg-slate-800/40 text-slate-200',
     },
@@ -51,6 +53,14 @@ export const SKIN_BALANCE = {
       color: '#FACC15',
       borderClass: 'border-amber-400/70 bg-amber-950/40 text-amber-200',
     },
+    mythical: {
+      label: 'Mythical',
+      minBuff: 0.12,
+      maxBuff: 0.18,
+      weight: 0.5,
+      color: '#F43F5E',
+      borderClass: 'border-rose-400/80 bg-rose-950/45 text-rose-200',
+    },
   },
 } as const;
 
@@ -63,6 +73,7 @@ export const SKIN_BUFF_LABELS: Record<SkinBuffStat, string> = {
   cdr: 'Giảm Hồi Chiêu',
   hpRegen: 'Hồi Máu',
   lifesteal: 'Hút Máu',
+  jump: 'Lực Nhảy',
 };
 
 export function getDuplicateRefundCoins(rarity: SkinRarity): number {
@@ -88,7 +99,8 @@ export function clampSkinBuffValue(
   );
   if (!rarity) return Math.round(globalClamped * 100) / 100;
   const range = SKIN_BALANCE.RARITY_META[rarity];
-  const minBound = isSecondary ? SKIN_BALANCE.MIN_BUFF_PCT : range.minBuff;
+  const minBound =
+    isSecondary && rarity !== 'mythical' ? SKIN_BALANCE.MIN_BUFF_PCT : range.minBuff;
   const rarityClamped = Math.max(minBound, Math.min(range.maxBuff, globalClamped));
   return Math.round(rarityClamped * 100) / 100;
 }
@@ -145,6 +157,7 @@ function buildMultiStatBuffs(
       cdr: 'speed',
       hpRegen: 'defense',
       lifesteal: 'damage',
+      jump: 'speed',
     };
     const secStat = partnerMap[primaryStat];
     return [
@@ -163,6 +176,7 @@ function buildMultiStatBuffs(
       cdr: ['damage', 'hpRegen'],
       hpRegen: ['defense', 'damage'],
       lifesteal: ['damage', 'speed'],
+      jump: ['speed', 'damage'],
     };
     const [s1, s2] = trioMap[primaryStat];
     // Phụ trợ: 4%–7% (hpRegen tính theo HP/s nên giữ cố định 5)
@@ -172,6 +186,18 @@ function buildMultiStatBuffs(
       { stat: primaryStat, value: primary },
       { stat: s1, value: epicSecondary(s1) },
       { stat: s2, value: epicSecondary(s2) },
+    ];
+  }
+
+  if (rarity === 'mythical') {
+    return [
+      { stat: 'damage', value: 0.18 },
+      { stat: 'defense', value: 0.16 },
+      { stat: 'speed', value: 0.14 },
+      { stat: 'hpRegen', value: 0.15 },
+      { stat: 'critRate', value: 0.14 },
+      { stat: 'jump', value: 0.12 },
+      { stat: 'cdr', value: 0.15 },
     ];
   }
 
@@ -450,8 +476,8 @@ const CHAR_SKIN_TEMPLATES: {
   },
 ];
 
-export const CHARACTER_SKINS: CharacterSkinDef[] = CHAR_SKIN_TEMPLATES.flatMap((entry, charIdx) =>
-  entry.presets.map((p) => {
+export const CHARACTER_SKINS: CharacterSkinDef[] = CHAR_SKIN_TEMPLATES.flatMap((entry, charIdx) => {
+  const regularSkins: CharacterSkinDef[] = entry.presets.map((p) => {
     const buffValue = clampSkinBuffValue(p.buffValue, p.rarity, false);
     const buffs = buildMultiStatBuffs(p.buffStat, buffValue, p.rarity, charIdx);
     return {
@@ -467,8 +493,25 @@ export const CHARACTER_SKINS: CharacterSkinDef[] = CHAR_SKIN_TEMPLATES.flatMap((
       accentColor: p.accentColor,
       auraColor: p.auraColor,
     };
-  })
-);
+  });
+
+  const mythicalPrimeSkin: CharacterSkinDef = {
+    id: `skin_${entry.charId}_prime`,
+    charId: entry.charId,
+    name: `${entry.charName} Prime`,
+    rarity: 'mythical',
+    buffStat: 'damage',
+    buffValue: 0.18,
+    buffs: buildMultiStatBuffs('damage', 0.18, 'mythical', charIdx),
+    primaryColor: '#F43F5E',
+    secondaryColor: '#0F172A',
+    accentColor: '#FACC15',
+    auraColor: '#F43F5E',
+    useDefaultModel: true,
+  };
+
+  return [...regularSkins, mythicalPrimeSkin];
+});
 
 export const SKIN_BY_ID = new Map<string, CharacterSkinDef>(
   CHARACTER_SKINS.map((s) => [s.id, s])
@@ -511,6 +554,21 @@ export function sanitizeEquippedSkins(
   return out;
 }
 
+export const MAX_SHOWCASE_SKINS = 3;
+
+export function sanitizeShowcaseSkins(raw: unknown, ownedSkins: string[]): string[] {
+  if (!Array.isArray(raw)) return [];
+  const ownedSet = new Set(ownedSkins);
+  const out: string[] = [];
+  for (const id of raw) {
+    if (typeof id !== 'string') continue;
+    if (!SKIN_BY_ID.has(id) || !ownedSet.has(id) || out.includes(id)) continue;
+    out.push(id);
+    if (out.length >= MAX_SHOWCASE_SKINS) break;
+  }
+  return out;
+}
+
 export function getResolvedSkinForCharacter(
   charId: string,
   skinId: string | null | undefined,
@@ -527,25 +585,34 @@ export function rollSkinGachaServer(
   ownedSkins: string[],
   epicPity: number,
   legendaryPity: number,
-  forceMinUncommonPlus = false
+  forceMinUncommonPlus = false,
+  mythicalPity = 0
 ): {
   skin: CharacterSkinDef;
   isDuplicate: boolean;
   refundCoins: number;
   nextEpicPity: number;
   nextLegendaryPity: number;
+  nextMythicalPity: number;
 } {
   let rolledRarity: SkinRarity;
-  if (legendaryPity + 1 >= SKIN_BALANCE.GACHA_LEGENDARY_PITY) {
+  if (mythicalPity + 1 >= SKIN_BALANCE.GACHA_MYTHICAL_PITY) {
+    rolledRarity = 'mythical';
+  } else if (legendaryPity + 1 >= SKIN_BALANCE.GACHA_LEGENDARY_PITY) {
     rolledRarity = 'legendary';
   } else if (epicPity + 1 >= SKIN_BALANCE.GACHA_EPIC_PITY) {
     rolledRarity = Math.random() < 0.09 ? 'legendary' : 'epic';
   } else {
     const weights = SKIN_BALANCE.RARITY_META;
     const total =
-      weights.common.weight + weights.rare.weight + weights.epic.weight + weights.legendary.weight;
+      weights.common.weight +
+      weights.rare.weight +
+      weights.epic.weight +
+      weights.legendary.weight +
+      weights.mythical.weight;
     let r = Math.random() * total;
-    if (r < weights.legendary.weight) rolledRarity = 'legendary';
+    if (r < weights.mythical.weight) rolledRarity = 'mythical';
+    else if ((r -= weights.mythical.weight) < weights.legendary.weight) rolledRarity = 'legendary';
     else if ((r -= weights.legendary.weight) < weights.epic.weight) rolledRarity = 'epic';
     else if ((r -= weights.epic.weight) < weights.rare.weight) rolledRarity = 'rare';
     else rolledRarity = 'common';
@@ -566,7 +633,12 @@ export function rollSkinGachaServer(
     skin: picked,
     isDuplicate,
     refundCoins: isDuplicate ? getDuplicateRefundCoins(picked.rarity) : 0,
-    nextEpicPity: picked.rarity === 'epic' || picked.rarity === 'legendary' ? 0 : epicPity + 1,
-    nextLegendaryPity: picked.rarity === 'legendary' ? 0 : legendaryPity + 1,
+    nextEpicPity:
+      picked.rarity === 'epic' || picked.rarity === 'legendary' || picked.rarity === 'mythical'
+        ? 0
+        : epicPity + 1,
+    nextLegendaryPity:
+      picked.rarity === 'legendary' || picked.rarity === 'mythical' ? 0 : legendaryPity + 1,
+    nextMythicalPity: picked.rarity === 'mythical' ? 0 : mythicalPity + 1,
   };
 }
