@@ -31385,37 +31385,6 @@ var GameEngine = class _GameEngine {
   }
 };
 
-// server/httpRateLimit.ts
-function createHttpRateLimiter(rules) {
-  const buckets = /* @__PURE__ */ new Map();
-  const sweep = setInterval(() => {
-    const now = Date.now();
-    for (const [key, bucket] of buckets) {
-      if (bucket.resetAt <= now) buckets.delete(key);
-    }
-  }, 6e4);
-  sweep.unref();
-  return function httpRateLimit(req, res, next) {
-    const rule = rules.find((r) => req.path.startsWith(r.pathPrefix));
-    if (!rule) return next();
-    const now = Date.now();
-    const key = `${rule.pathPrefix}|${req.ip ?? "unknown"}`;
-    let bucket = buckets.get(key);
-    if (!bucket || bucket.resetAt <= now) {
-      bucket = { count: 0, resetAt: now + rule.windowMs };
-      buckets.set(key, bucket);
-    }
-    bucket.count += 1;
-    if (bucket.count > rule.max) {
-      const retryAfterSec = Math.max(1, Math.ceil((bucket.resetAt - now) / 1e3));
-      res.setHeader("Retry-After", String(retryAfterSec));
-      res.status(429).json({ ok: false, error: "Too many requests" });
-      return;
-    }
-    next();
-  };
-}
-
 // server.ts
 var isDevRuntime = process.argv.includes("--dev");
 var PORT = isDevRuntime ? Number(process.env.PORT || 3e3) || 3e3 : Number(process.env.PORT || process.env.SERVER_PORT || 25571) || 25571;
@@ -32191,15 +32160,6 @@ function validateMatchReady(room) {
 async function startServer() {
   loadDb();
   const app = express();
-  const trustProxy = process.env.TRUST_PROXY;
-  if (trustProxy) app.set("trust proxy", trustProxy === "true" ? true : Number(trustProxy) || trustProxy);
-  app.use(
-    createHttpRateLimiter([
-      { pathPrefix: "/api/", max: 60, windowMs: 6e4 },
-      { pathPrefix: "/socket.io/", max: 600, windowMs: 6e4 },
-      { pathPrefix: "/", max: 600, windowMs: 6e4 }
-    ])
-  );
   app.use(express.json({ limit: "16kb" }));
   const httpServer = http.createServer(app);
   httpServer.on("connection", (tcpSocket) => {

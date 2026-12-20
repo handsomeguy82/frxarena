@@ -28,7 +28,6 @@ import { computeRaidRewardShares, RAID_BALANCE, RAID_BOSS_ID } from './src/game/
 import { RANK_BALANCE } from './src/game/ranks';
 import { MAX_ACCESSORY_SLOTS } from './src/game/shopData';
 import type { MatchConfig, MatchResult, NetBattleSnapshot, TeamFighterConfig } from './src/game/types';
-import { createHttpRateLimiter } from './server/httpRateLimit';
 
 type WeatherType =
   | 'sunny'
@@ -1056,18 +1055,6 @@ async function startServer() {
   loadDb();
 
   const app = express();
-  // Behind a reverse proxy (nginx, Cloudflare...) set TRUST_PROXY=1 so req.ip is the real client.
-  // Leave it unset when the server is exposed directly, or any client could fake X-Forwarded-For.
-  const trustProxy = process.env.TRUST_PROXY;
-  if (trustProxy) app.set('trust proxy', trustProxy === 'true' ? true : Number(trustProxy) || trustProxy);
-
-  app.use(
-    createHttpRateLimiter([
-      { pathPrefix: '/api/', max: 60, windowMs: 60_000 },
-      { pathPrefix: '/socket.io/', max: 600, windowMs: 60_000 },
-      { pathPrefix: '/', max: 600, windowMs: 60_000 },
-    ])
-  );
   app.use(express.json({ limit: '16kb' }));
 
   const httpServer = http.createServer(app);
