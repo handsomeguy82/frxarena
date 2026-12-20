@@ -3,10 +3,18 @@ import fs from 'fs';
 import path from 'path';
 import { sanitizeBossDaily } from '../src/game/bossDaily';
 import { CHARACTERS } from '../src/game/characters';
+import { sanitizeEquippedCosmetic, sanitizeOwnedCosmetics } from '../src/game/cosmetics';
 import { createInitialMissionState, syncMissionPeriods } from '../src/game/missions';
 import { getTitleById, RANK_BALANCE } from '../src/game/ranks';
 import { sanitizeEquippedSkins, sanitizeOwnedSkins, sanitizeShowcaseSkins } from '../src/game/skins';
-import { ACCESSORIES, ACHIEVEMENTS, MAX_ACCESSORY_LEVEL, MAX_CHARACTER_LEVEL } from '../src/game/shopData';
+import {
+  ACCESSORIES,
+  ACHIEVEMENTS,
+  DEFAULT_ACCESSORY_SLOTS,
+  MAX_ACCESSORY_LEVEL,
+  MAX_CHARACTER_LEVEL,
+  sanitizeAccessorySlots,
+} from '../src/game/shopData';
 import { STARTER_CHARACTER_IDS } from '../src/game/storage';
 import type {
   CharacterMatchSummary,
@@ -70,8 +78,14 @@ export interface DbUser {
   characterLevels: Record<string, number>;
   unlockedAccessories: string[];
   accessoryLevels: Record<string, number>;
+  accessorySlots?: number;
   equippedP1Accessories: string[];
   equippedP2Accessories: string[];
+  ownedCosmetics?: string[];
+  equippedProfileFrame?: string | null;
+  equippedNameplate?: string | null;
+  equippedVictoryEffect?: string | null;
+  equippedModelSwap?: string | null;
   favoriteCharacters: string[];
   showcaseSkins?: string[];
   stats: PlayerStats;
@@ -124,6 +138,7 @@ interface DbFile {
   directMessages?: Record<string, DbDirectMessage[]>;
   whatsNew?: WhatsNewPayload;
   customWhatsNewEnabled?: boolean;
+  adminUserId?: string | null;
 }
 
 export const DEFAULT_WHATS_NEW_GIFTCODES: WhatsNewGiftCodeEntry[] = [
@@ -132,55 +147,45 @@ export const DEFAULT_WHATS_NEW_GIFTCODES: WhatsNewGiftCodeEntry[] = [
 ];
 
 export const DEFAULT_WHATS_NEW: WhatsNewPayload = {
-  version: 'UPDATE 8.5 — EVENT ĐUA TOP 10K XU',
-  subtitle: 'Co-op Raid Boss 4 Phase • Event Đua Top 10.000 Xu (1/1/2026) • Tướng Yêu Thích • Skin Gacha',
+  version: 'UPDATE 9',
+  subtitle: 'Nhân vật Ryu • Cosmetic 0% PvP • Slot Phụ Kiện • Cân bằng Buff Skin ≤ 5%',
   updatedAt: 0,
   sections: [
     {
-      badge: 'EVENT · 10.000 XU',
-      badgeColor: 'amber',
-      title: 'Event Đua Top Bảng Xếp Hạng · Giải Thưởng 10.000 Xu (Kết thúc 1/1/2026)',
-      items: [
-        'Sự kiện Đua Top Bảng Xếp Hạng toàn máy chủ — người chơi giữ hạng Top cao nhất sẽ nhận giải thưởng lớn 10.000 Xu!',
-        'Thời gian kết thúc sự kiện: 1/1/2026 — hãy tích cực leo Rank, cày Số Thắng & săn kỷ lục Clear Raid ngay từ bây giờ.',
-      ],
-    },
-    {
-      badge: 'CẬP NHẬT MỚI',
-      badgeColor: 'emerald',
-      title: 'Tướng Yêu Thích, Camera Mobile Rộng & Nâng Cấp Online',
-      items: [
-        'Đánh dấu Ngôi sao (★) Tướng Yêu Thích để tự động chọn sẵn khi vào Play Battle & Phòng Online.',
-        'Đẩy tướng đủ điều kiện nâng cấp lên ô đầu tiên trong Shop, bổ sung hiệu ứng ăn mừng nhập Giftcode thành công & zoom camera rộng hơn trên điện thoại.',
-        'Áp dụng giới hạn 3 lượt Boss/ngày cho Online Co-op Raid Boss, chặn trùng tên khi vào phòng/vào trận & sửa lỗi thừa nhân vật khi mời bạn.',
-      ],
-    },
-    {
-      badge: 'MỚI NHẤT',
+      badge: 'NHÂN VẬT MỚI',
       badgeColor: 'rose',
-      title: 'Boss Hắc Đế Hư Không (4 Phase) & Co-op Raid Boss 2–4P',
+      title: 'Nhân vật mới: Ryu (Ishigori Ryu · Jujutsu Kaisen)',
       items: [
-        'Boss độc lập Hắc Đế Hư Không sở hữu 4 giai đoạn theo mốc HP (100% / 75% / 45% / 20%) cùng 12 kỹ năng có vùng cảnh báo né đòn.',
-        'Co-op Raid Boss 2–4 người online: cơ chế phá Trụ Hư Không, chia sát thương Dấu Ấn Phán Quyết, Cứu Đồng Đội khi gục ngã, tính Aggro & Enrage.',
-        'Thưởng Raid chia công bằng theo đóng góp sát thương, cơ chế, hỗ trợ & sống sót (trần tối đa 60%/người, máy chủ xác thực).',
+        'Nội tại Quá Nhiệt: Đồng hồ 0–100% bên phải nhân vật. Khi quá nhiệt khóa Chiêu 1 & 3; nhảy 2 lần rồi đánh thường trên không hiện "tạo dáng nice!" (-60% nhiệt, 1s); đạt 100% tự rút lược chải tóc về 0% (2.25s).',
+        'Chiêu 1 (Granite Blast): Tap 25 sát thương / Hold 50 sát thương (tích lực 1.1s), hồi 0.5s, gây choáng, phá block (+20% nhiệt).',
+        'Chiêu 2 (Unsatisfied): Tốc biến ra đằng sau đấm 2 phát, hất tung lên trời rồi nhảy lên đấm 1 cú sét (1s, tổng 200 sát thương, choáng full, phá block, hồi 10s).',
+        'Chiêu 3 (Appetizer): Bắn 3 tia Granite Blast ngang về phía trước (26 sát thương/tia, gây choáng, hồi 8s, có thể chặn, +30% nhiệt). Nộ: tia năng lượng cực rộng 3s rồi đẩy nhiệt lên 100%.',
       ],
     },
     {
-      badge: 'SKIN & GACHA',
-      badgeColor: 'amber',
-      title: 'Hệ Thống Skin Nhân Vật & Gacha Vé Nhiệm Vụ',
-      items: [
-        'Mỗi nhân vật có 4 bộ skin đổi bảng màu (Common 1–2%, Rare 3–4%, Epic 5–6%, Legendary 7–8% buff đơn lẻ, không cộng dồn).',
-        'Hoàn thành nhiệm vụ ngày/tuần để nhận Vé Gacha Skin và kiểm tra sở hữu trực tiếp trên server khi vào phòng Online.',
-      ],
-    },
-    {
-      badge: 'RANK & PROFILE',
+      badge: 'COSMETIC · 0% PVP',
       badgeColor: 'sky',
-      title: 'Bảng Xếp Hạng, Huy Hiệu Rank Canvas & Hồ Sơ Công Khai',
+      title: 'Cosmetic Thuần Túy & 12 Hiệu Ứng/Khung Hồ Sơ Discord',
       items: [
-        '6 bậc Rank (Đồng → Huyền Thoại) vẽ trực tiếp bằng Canvas cùng 5 bảng xếp hạng Tuần / Mùa / Mọi thời đại.',
-        'Thành tích Expert Hoàn Hảo & Máu Thấp kèm Danh hiệu độc quyền, đồng bộ hồ sơ đa thiết bị & chế độ ẩn profile.',
+        'Cửa hàng Trang Trí mua hoàn toàn bằng xu: khung & hiệu ứng hồ sơ, hiệu ứng chiến thắng và đổi model nhân vật — cam kết không ảnh hưởng chỉ số PvP.',
+        'Bổ sung 12 mẫu khung & hiệu ứng hồ sơ động lấy cảm hứng từ Discord (Sakura, Cosmic, Tai Mèo Neon, Angel Halo, Devil Horns, Cyberpunk Glitch, Lightning, Aurora, Fire Aura, Dragon, Butterfly, Nitro Prism).',
+      ],
+    },
+    {
+      badge: 'SLOT PHỤ KIỆN',
+      badgeColor: 'emerald',
+      title: 'Mở Rộng Slot Phụ Kiện (Tối Đa 4 Slot) & Cân Bằng Mới',
+      items: [
+        'Mặc định 2 slot ban đầu, nâng cấp lần 1 (2→3) tốn 1.000 xu và lần 2 (3→4) tốn 2.000 xu.',
+        'Mỗi phụ kiện đều có mặt mạnh và mặt yếu hiển thị rõ trong Shop và cấu hình trận đấu.',
+      ],
+    },
+    {
+      badge: 'CÂN BẰNG SKIN',
+      badgeColor: 'amber',
+      title: 'Cân Bằng Buff Skin (Giới Hạn Chênh Lệch 5%)',
+      items: [
+        'Giảm mức buff của toàn bộ skin và giới hạn độ chênh lệch tối đa giữa các skin còn 5% (Common 1%, Rare 2%, Epic 3%, Legendary 4%, Mythical 5%).',
       ],
     },
   ],
@@ -205,6 +210,7 @@ let dbState: DbFile = {
   directMessages: {},
   whatsNew: DEFAULT_WHATS_NEW,
   customWhatsNewEnabled: false,
+  adminUserId: null,
 };
 
 const usersById = new Map<string, DbUser>();
@@ -329,6 +335,7 @@ function serializeGlobalPart(): string {
       directMessages: dbState.directMessages ?? {},
       whatsNew: dbState.whatsNew ?? DEFAULT_WHATS_NEW,
       customWhatsNewEnabled: Boolean(dbState.customWhatsNewEnabled),
+      adminUserId: dbState.adminUserId || null,
     },
     null,
     2
@@ -509,6 +516,10 @@ export function sanitizeUserStats(
     expertWinsByChar,
     expertWins: safeNum(rawStats?.expertWins, 0),
     bossExpertWins: safeNum(rawStats?.bossExpertWins, 0),
+    onlineMatchesPlayed: safeNum(rawStats?.onlineMatchesPlayed, 0),
+    onlineWins: safeNum(rawStats?.onlineWins, 0),
+    onlineWinStreak: safeNum(rawStats?.onlineWinStreak, 0),
+    onlineBestWinStreak: safeNum(rawStats?.onlineBestWinStreak, 0),
     characterUpgradeProgress,
   };
 }
@@ -636,6 +647,8 @@ function rebuildIndexes(): void {
         ? Math.max(1, Math.min(MAX_ACCESSORY_LEVEL, Math.floor(lvl)))
         : 1;
     }
+    const accessorySlots = sanitizeAccessorySlots(rawUser.accessorySlots);
+    const ownedCosmetics = sanitizeOwnedCosmetics(rawUser.ownedCosmetics);
     const equippedP1Accessories = Array.isArray(rawUser.equippedP1Accessories)
       ? Array.from(
           new Set(
@@ -643,7 +656,7 @@ function rebuildIndexes(): void {
               (id): id is string => typeof id === 'string' && unlockedAccessories.includes(id)
             )
           )
-        ).slice(0, 2)
+        ).slice(0, accessorySlots)
       : [];
     const equippedP2Accessories = Array.isArray(rawUser.equippedP2Accessories)
       ? Array.from(
@@ -652,7 +665,7 @@ function rebuildIndexes(): void {
               (id): id is string => typeof id === 'string' && unlockedAccessories.includes(id)
             )
           )
-        ).slice(0, 2)
+        ).slice(0, accessorySlots)
       : [];
 
     const wins = Number.isFinite(rawUser.wins) ? Math.max(0, Math.floor(rawUser.wins)) : 0;
@@ -708,8 +721,30 @@ function rebuildIndexes(): void {
       characterLevels,
       unlockedAccessories,
       accessoryLevels,
+      accessorySlots,
       equippedP1Accessories,
       equippedP2Accessories,
+      ownedCosmetics,
+      equippedProfileFrame: sanitizeEquippedCosmetic(
+        rawUser.equippedProfileFrame,
+        ownedCosmetics,
+        'profile_frame'
+      ),
+      equippedNameplate: sanitizeEquippedCosmetic(
+        rawUser.equippedNameplate,
+        ownedCosmetics,
+        'nameplate'
+      ),
+      equippedVictoryEffect: sanitizeEquippedCosmetic(
+        rawUser.equippedVictoryEffect,
+        ownedCosmetics,
+        'victory_effect'
+      ),
+      equippedModelSwap: sanitizeEquippedCosmetic(
+        rawUser.equippedModelSwap,
+        ownedCosmetics,
+        'model_swap'
+      ),
       favoriteCharacters: Array.isArray(rawUser.favoriteCharacters)
         ? Array.from(
             new Set(
@@ -907,6 +942,10 @@ function rebuildIndexes(): void {
     directMessages: cleanDirectMessages,
     whatsNew: cleanWhatsNew,
     customWhatsNewEnabled: Boolean(dbState.customWhatsNewEnabled),
+    adminUserId:
+      typeof dbState.adminUserId === 'string' && dbState.adminUserId.trim()
+        ? dbState.adminUserId.trim()
+        : null,
   };
 }
 
@@ -966,6 +1005,10 @@ function parseDbPayload(raw: string): DbFile | null {
         ? parsed.whatsNew
         : DEFAULT_WHATS_NEW,
     customWhatsNewEnabled: Boolean(parsed.customWhatsNewEnabled),
+    adminUserId:
+      typeof parsed.adminUserId === 'string' && parsed.adminUserId.trim()
+        ? parsed.adminUserId.trim()
+        : null,
   };
 }
 
@@ -1009,6 +1052,7 @@ function loadFromSplitFiles(): DbFile | null {
           directMessages: bk.directMessages,
           whatsNew: bk.whatsNew,
           customWhatsNewEnabled: bk.customWhatsNewEnabled,
+          adminUserId: bk.adminUserId || null,
         }
       : {};
   }
@@ -1052,6 +1096,10 @@ function loadFromSplitFiles(): DbFile | null {
       g.directMessages && typeof g.directMessages === 'object' ? g.directMessages : {},
     whatsNew: g.whatsNew && typeof g.whatsNew === 'object' ? g.whatsNew : DEFAULT_WHATS_NEW,
     customWhatsNewEnabled: Boolean(g.customWhatsNewEnabled),
+    adminUserId:
+      typeof g.adminUserId === 'string' && g.adminUserId.trim()
+        ? g.adminUserId.trim()
+        : null,
   };
 }
 
@@ -1105,8 +1153,20 @@ export function loadDb(): void {
       directMessages: {},
       whatsNew: DEFAULT_WHATS_NEW,
       customWhatsNewEnabled: false,
+      adminUserId: null,
     };
     dirty = true;
+  }
+
+  // Dedicated permanent admin.json is always authoritative across restarts and DB migrations.
+  const permAdmin = readPermanentAdminId();
+  if (permAdmin !== undefined) {
+    if (dbState.adminUserId !== permAdmin) {
+      dbState.adminUserId = permAdmin;
+      dirty = true;
+    }
+  } else if (typeof dbState.adminUserId === 'string' && dbState.adminUserId.trim()) {
+    writePermanentAdminId(dbState.adminUserId.trim());
   }
 
   rebuildIndexes();
@@ -1207,6 +1267,15 @@ export function restoreDbSnapshotFromJson(rawJson: string):
     writeSnapshotBackup('pre-restore');
   }
 
+  const permAdmin = readPermanentAdminId();
+  const resolvedAdminId =
+    permAdmin !== undefined
+      ? permAdmin
+      : getAdminUserId() ??
+        (typeof parsed.adminUserId === 'string' && parsed.adminUserId.trim()
+          ? parsed.adminUserId.trim()
+          : null);
+
   dbState = {
     version: 1,
     users: parsed.users,
@@ -1225,7 +1294,11 @@ export function restoreDbSnapshotFromJson(rawJson: string):
         ? parsed.whatsNew
         : DEFAULT_WHATS_NEW,
     customWhatsNewEnabled: Boolean(parsed.customWhatsNewEnabled),
+    adminUserId: resolvedAdminId,
   };
+  if (resolvedAdminId !== null) {
+    writePermanentAdminId(resolvedAdminId);
+  }
 
   rebuildIndexes();
   dirty = true;
@@ -1326,8 +1399,14 @@ export async function createUser(username: string, password: string): Promise<Db
     characterLevels: {},
     unlockedAccessories: [],
     accessoryLevels: {},
+    accessorySlots: DEFAULT_ACCESSORY_SLOTS,
     equippedP1Accessories: [],
     equippedP2Accessories: [],
+    ownedCosmetics: [],
+    equippedProfileFrame: null,
+    equippedNameplate: null,
+    equippedVictoryEffect: null,
+    equippedModelSwap: null,
     favoriteCharacters: [],
     showcaseSkins: [],
     stats: {
@@ -1452,6 +1531,62 @@ export function setX2CoinBoost(enabled: boolean): DbEventsState {
   };
   scheduleSave();
   return { ...dbState.events };
+}
+
+const ADMIN_PERSIST_FILE = 'admin.json';
+
+function getAdminPersistPath(): string {
+  return path.join(getDataDir(), ADMIN_PERSIST_FILE);
+}
+
+function readPermanentAdminId(): string | null | undefined {
+  try {
+    const filePath = getAdminPersistPath();
+    if (!fs.existsSync(filePath)) return undefined;
+    const raw = fs.readFileSync(filePath, 'utf8');
+    const parsed = JSON.parse(raw) as { adminUserId?: unknown };
+    if (typeof parsed.adminUserId === 'string' && parsed.adminUserId.trim()) {
+      return parsed.adminUserId.trim().slice(0, 80);
+    }
+    return null;
+  } catch (err) {
+    console.error('Failed to read permanent admin.json:', err);
+    return undefined;
+  }
+}
+
+function writePermanentAdminId(adminUserId: string | null): void {
+  try {
+    const dir = getDataDir();
+    fs.mkdirSync(dir, { recursive: true });
+    const filePath = getAdminPersistPath();
+    const tmpPath = `${filePath}.${process.pid}.tmp`;
+    const payload = JSON.stringify({ adminUserId, updatedAt: Date.now() }, null, 2);
+    fs.writeFileSync(tmpPath, payload, 'utf8');
+    fs.renameSync(tmpPath, filePath);
+  } catch (err) {
+    console.error('Failed to persist permanent admin.json:', err);
+  }
+}
+
+export function getAdminUserId(): string | null {
+  const perm = readPermanentAdminId();
+  if (perm !== undefined) {
+    dbState.adminUserId = perm;
+    return perm;
+  }
+  return typeof dbState.adminUserId === 'string' && dbState.adminUserId.trim()
+    ? dbState.adminUserId.trim()
+    : null;
+}
+
+export function setAdminUserId(userId: string | null): string | null {
+  const clean = typeof userId === 'string' && userId.trim() ? userId.trim().slice(0, 80) : null;
+  dbState.adminUserId = clean;
+  writePermanentAdminId(clean);
+  dirty = true;
+  flushDbSync(false);
+  return clean;
 }
 
 export function getAllGiftCodes(): DbGiftCode[] {
@@ -1761,6 +1896,9 @@ export function toPublicPlayerProfile(user: DbUser, isSelf = false): PublicPlaye
       unlockedAchievements: [],
       unlockedTitles: [],
       showcaseSkins: [],
+      equippedProfileFrame: user.equippedProfileFrame ?? null,
+      equippedNameplate: user.equippedNameplate ?? null,
+      equippedVictoryEffect: user.equippedVictoryEffect ?? null,
       recentMatches: [],
     };
   }
@@ -1793,6 +1931,9 @@ export function toPublicPlayerProfile(user: DbUser, isSelf = false): PublicPlaye
     unlockedAchievements: [...user.unlockedAchievements],
     unlockedTitles: [...user.unlockedTitles],
     showcaseSkins: sanitizeShowcaseSkins(user.showcaseSkins, user.ownedSkins),
+    equippedProfileFrame: user.equippedProfileFrame ?? null,
+    equippedNameplate: user.equippedNameplate ?? null,
+    equippedVictoryEffect: user.equippedVictoryEffect ?? null,
     recentMatches: [...user.recentMatches],
   };
 }
@@ -1843,6 +1984,7 @@ export function getLeaderboardEntries(
       username: user.username,
       rankPoints: user.rankPoints,
       equippedTitle: user.equippedTitle,
+      equippedNameplate: user.equippedNameplate ?? null,
       score,
       scoreLabel,
       wins: user.wins,
@@ -1925,6 +2067,7 @@ function compactComboClip(raw: unknown, matchId: string): ComboHighlightClip | n
     duration,
     peakRelativeTime,
     frames: validFrames,
+    clipKind: c.clipKind === 'near_ko' ? 'near_ko' : 'best_combo',
   };
   return clean;
 }
@@ -1969,9 +2112,16 @@ export function saveMatchComboClip(
   const existing = getMatchComboClip(safeId);
   const clip = compactComboClip(rawClip, safeId);
   if (!clip) return { ok: false, peakHits: 0, totalDamage: 0 };
-  // Keep higher-score clip if both players upload for the same online match
-  if (existing && existing.score >= clip.score) {
-    return { ok: true, peakHits: existing.peakHits, totalDamage: existing.totalDamage };
+  // Prefer near-K.O. clips over legacy best-combo clips, otherwise keep higher score
+  if (existing) {
+    const existingIsKo = existing.clipKind === 'near_ko';
+    const nextIsKo = clip.clipKind === 'near_ko';
+    if (existingIsKo && !nextIsKo) {
+      return { ok: true, peakHits: existing.peakHits, totalDamage: existing.totalDamage };
+    }
+    if (existingIsKo === nextIsKo && existing.score >= clip.score) {
+      return { ok: true, peakHits: existing.peakHits, totalDamage: existing.totalDamage };
+    }
   }
   let serialized = '';
   try {

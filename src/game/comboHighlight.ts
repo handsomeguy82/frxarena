@@ -31,11 +31,73 @@ interface ActiveComboTracker {
 const MAX_BUFFER_SECONDS = 8.5;
 const MAX_CLIP_DURATION = 5.6;
 const MAX_SAVED_CLIPS = 3;
+const NEAR_KO_BEFORE_SECONDS = 3.4;
+const NEAR_KO_AFTER_SECONDS = 0.9;
+
+export function trimClipToNearKo(
+  clip: ComboHighlightClip,
+  secondsBefore = NEAR_KO_BEFORE_SECONDS,
+  secondsAfter = NEAR_KO_AFTER_SECONDS
+): ComboHighlightClip {
+  if (!clip || !Array.isArray(clip.frames) || clip.frames.length < 2) {
+    return { ...clip, clipKind: 'near_ko' };
+  }
+  const frames = clip.frames;
+  // Find the first frame where a fighter hits 0 HP (preferring the latest K.O. transition in the clip)
+  let koIdx = -1;
+  for (let i = 1; i < frames.length; i++) {
+    const prev = frames[i - 1];
+    const curr = frames[i];
+    const hadNewKo = curr.fighters.some((fg) => {
+      if (fg.hp > 0) return false;
+      const old = prev.fighters.find((p) => p.index === fg.index);
+      return old ? old.hp > 0 : false;
+    });
+    if (hadNewKo) koIdx = i;
+  }
+  if (koIdx < 0) {
+    for (let i = frames.length - 1; i >= 0; i--) {
+      if (frames[i].fighters.some((fg) => fg.hp <= 0)) {
+        koIdx = i;
+        break;
+      }
+    }
+  }
+  const anchorTime =
+    koIdx >= 0
+      ? frames[koIdx].t
+      : Math.max(0, Math.min(clip.duration, clip.peakRelativeTime || frames[frames.length - 1].t));
+  const rawStart = Math.max(0, anchorTime - secondsBefore);
+  const rawEnd = koIdx >= 0 ? anchorTime + secondsAfter : frames[frames.length - 1].t;
+  let sliced = frames.filter((f) => f.t >= rawStart && f.t <= rawEnd);
+  if (sliced.length < 4) {
+    sliced = frames.slice(Math.max(0, frames.length - Math.min(frames.length, 32)));
+  }
+  const baseT = sliced[0].t;
+  const renormalized = sliced.map((f) => ({
+    ...f,
+    t: Number((f.t - baseT).toFixed(3)),
+  }));
+  const duration = Math.max(0.5, renormalized[renormalized.length - 1].t);
+  const peakRelativeTime = Math.max(0.1, Math.min(duration, anchorTime - baseT));
+  const baseLabel = clip.koScored || koIdx >= 0 ? 'Gần K.O.' : 'Pha Kết Thúc';
+  return {
+    ...clip,
+    clipKind: 'near_ko',
+    title: `${baseLabel} · ${clip.attackerName} (${clip.peakHits} Hits)`,
+    duration,
+    peakRelativeTime,
+    frames: renormalized,
+  };
+}
 
 export class ComboHighlightRecorder {
   private frames: ReplayFrame[] = [];
   private activeCombos = new Map<number, ActiveComboTracker>();
   private bestFallback: ActiveComboTracker | null = null;
+  private lastKoTracker: ActiveComboTracker | null = null;
+  private lastKoCapturedClip: ComboHighlightClip | null = null;
+  private lastKoPendingTime: number | null = null;
   private clips: ComboHighlightClip[] = [];
   private clipSeq = 0;
 
@@ -43,6 +105,7 @@ export class ComboHighlightRecorder {
     // Keep already-captured clips across rounds, just clear transient rolling buffer & active combos
     this.frames = [];
     this.activeCombos.clear();
+    this.lastKoPendingTime = null;
   }
 
   public onHit(
@@ -113,6 +176,25 @@ export class ComboHighlightRecorder {
         endedAt: globalTime,
       };
     }
+
+    if (koScored) {
+      this.lastKoTracker = {
+        attackerIndex,
+        attackerCharId,
+        attackerName,
+        victimName,
+        team,
+        startTime: Math.max(0, globalTime - NEAR_KO_BEFORE_SECONDS),
+        lastHitTime: globalTime,
+        peakTime: globalTime,
+        peakHits: Math.max(1, comboCount),
+        totalDamage: damage,
+        koScored: true,
+        hadRage,
+        endedAt: globalTime,
+      };
+      this.lastKoPendingTime = globalTime;
+    }
   }
 
   public markComboEnded(attackerIndex: number, globalTime: number): void {
@@ -139,6 +221,17 @@ export class ComboHighlightRecorder {
       this.frames.shift();
     }
 
+    // Capture near-K.O. clip once ~0.9s aftermath has been recorded
+    if (
+      this.lastKoPendingTime !== null &&
+      this.lastKoTracker &&
+      frame.globalTime >= this.lastKoPendingTime + NEAR_KO_AFTER_SECONDS
+    ) {
+      const captured = this.sliceNearKoFromBuffer(this.lastKoTracker, mapId);
+      if (captured) this.lastKoCapturedClip = captured;
+      this.lastKoPendingTime = null;
+    }
+
     // Commit combos once ~0.75s aftermath has been captured
     for (const [idx, tracker] of this.activeCombos.entries()) {
       const endTarget = (tracker.endedAt ?? tracker.lastHitTime) + 0.75;
@@ -147,6 +240,53 @@ export class ComboHighlightRecorder {
         this.activeCombos.delete(idx);
       }
     }
+  }
+
+  private sliceNearKoFromBuffer(
+    tracker: ActiveComboTracker,
+    mapId: string
+  ): ComboHighlightClip | null {
+    if (this.frames.length < 4) return null;
+    const rawEnd = tracker.lastHitTime + NEAR_KO_AFTER_SECONDS;
+    const rawStart = Math.max(0, tracker.lastHitTime - NEAR_KO_BEFORE_SECONDS);
+    let slice = this.frames.filter(
+      (f) => f.globalTime >= rawStart && f.globalTime <= rawEnd
+    );
+    if (slice.length < 4) {
+      slice = this.frames.slice(Math.max(0, this.frames.length - Math.min(this.frames.length, 48)));
+    }
+    if (slice.length < 4) return null;
+    const baseTime = slice[0].globalTime;
+    const normalizedFrames: ReplayFrame[] = slice.map((f) => ({
+      ...f,
+      t: Number((f.globalTime - baseTime).toFixed(3)),
+      fighters: f.fighters.map((fg) => ({ ...fg })),
+      projectiles: f.projectiles.map((pr) => ({ ...pr })),
+      zones: f.zones.map((z) => ({ ...z })),
+      minions: f.minions.map((m) => ({ ...m })),
+      events: f.events.map((e) => ({ ...e })),
+    }));
+    const duration = Math.max(0.5, normalizedFrames[normalizedFrames.length - 1].t);
+    const peakRelativeTime = Math.max(0.1, Math.min(duration, tracker.lastHitTime - baseTime));
+    return {
+      id: `ko_${++this.clipSeq}`,
+      title: `Gần K.O. · ${tracker.attackerName} (${tracker.peakHits} Hits)`,
+      attackerIndex: tracker.attackerIndex,
+      attackerCharId: tracker.attackerCharId,
+      attackerName: tracker.attackerName,
+      victimName: tracker.victimName,
+      team: tracker.team,
+      peakHits: tracker.peakHits,
+      totalDamage: Math.round(tracker.totalDamage),
+      koScored: true,
+      hadRage: tracker.hadRage,
+      score: Math.round(1000 + tracker.peakHits * 40 + tracker.totalDamage * 0.35),
+      mapId,
+      duration,
+      peakRelativeTime,
+      frames: normalizedFrames,
+      clipKind: 'near_ko',
+    };
   }
 
   private computeScore(t: ActiveComboTracker): number {
@@ -241,11 +381,41 @@ export class ComboHighlightRecorder {
     this.clips.sort((a, b) => b.score - a.score);
     return this.clips.map((c, idx) => ({
       ...c,
+      clipKind: 'best_combo',
       title:
         idx === 0
           ? `Best Combo · ${c.attackerName} (${c.peakHits} Hits)`
           : `Top #${idx + 1} · ${c.attackerName} (${c.peakHits} Hits)`,
     }));
+  }
+
+  public buildNearKoClip(_globalTime: number, mapId: string): ComboHighlightClip | null {
+    // If a K.O. happened right at match end before the aftermath elapsed, slice now from the buffer
+    if (this.lastKoTracker && (this.lastKoPendingTime !== null || !this.lastKoCapturedClip)) {
+      const fresh = this.sliceNearKoFromBuffer(this.lastKoTracker, mapId);
+      if (fresh) {
+        this.lastKoCapturedClip = fresh;
+        this.lastKoPendingTime = null;
+      }
+    }
+    if (this.lastKoCapturedClip) {
+      return this.lastKoCapturedClip;
+    }
+    // Fallback: slice the final ~4 seconds of the match if available
+    if (this.frames.length >= 4 && this.bestFallback) {
+      const fresh = this.sliceNearKoFromBuffer(this.bestFallback, mapId);
+      if (fresh) {
+        return {
+          ...fresh,
+          koScored: this.bestFallback.koScored,
+          title: `${this.bestFallback.koScored ? 'Gần K.O.' : 'Pha Kết Thúc'} · ${fresh.attackerName}`,
+        };
+      }
+    }
+    if (this.clips.length > 0) {
+      return trimClipToNearKo(this.clips[0]);
+    }
+    return null;
   }
 }
 
@@ -466,6 +636,23 @@ export function createReplayFighterEntity(nf: NetFighterState, map: MapDef): Fig
     gokuSlamTimer: 0,
     gokuSlamTriggered: false,
     gokuSlamCastId: 0,
+    modelSwapId: null,
+    ryuHeat: 0,
+    ryuOverheated: false,
+    ryuCombTimer: 0,
+    ryuNicePoseTimer: 0,
+    ryuGraniteHoldTimer: 0,
+    ryuGraniteCharging: false,
+    ryuGraniteHeld: false,
+    ryuUnsatisfiedTimer: 0,
+    ryuUnsatisfiedTick: 0,
+    ryuUnsatisfiedStep: 0,
+    ryuUnsatisfiedCastId: 0,
+    ryuAppetizerRemaining: 0,
+    ryuAppetizerTimer: 0,
+    ryuAppetizerCastId: 0,
+    ryuRageBeamTimer: 0,
+    ryuPendingCombAfterRage: false,
     roundsWon: nf.roundsWon,
     damageDealt: nf.damageDealt,
     maxCombo: nf.maxCombo,

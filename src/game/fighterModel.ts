@@ -255,6 +255,27 @@ export interface FighterEntity {
   gokuSlamTriggered: boolean;
   gokuSlamCastId: number;
 
+  // Pure Cosmetic Model Swap (zero stat impact)
+  modelSwapId?: string | null;
+
+  // Ryu (Jujutsu Kaisen) Overheat & Skill State
+  ryuHeat: number;
+  ryuOverheated: boolean;
+  ryuCombTimer: number;
+  ryuNicePoseTimer: number;
+  ryuGraniteHoldTimer: number;
+  ryuGraniteCharging: boolean;
+  ryuGraniteHeld: boolean;
+  ryuUnsatisfiedTimer: number;
+  ryuUnsatisfiedTick: number;
+  ryuUnsatisfiedStep: number;
+  ryuUnsatisfiedCastId: number;
+  ryuAppetizerRemaining: number;
+  ryuAppetizerTimer: number;
+  ryuAppetizerCastId: number;
+  ryuRageBeamTimer: number;
+  ryuPendingCombAfterRage: boolean;
+
   // Match Stats
   roundsWon: number;
   damageDealt: number;

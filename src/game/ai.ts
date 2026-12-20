@@ -151,7 +151,8 @@ export class BotController {
 
       if (oppAttacking && self.actionLockTimer <= 0 && this.blockTimer <= 0) {
         const roll = Math.random();
-        if (self.dashCooldown <= 0 && roll < 0.64 + phase * 0.04) {
+        const isExpertBoss = difficulty === 'expert';
+        if (self.dashCooldown <= 0 && roll < (0.64 + phase * 0.04) * (isExpertBoss ? 1.25 : 1)) {
           // Cross-up behind attacker or burst forward to punish!
           out.dash = true;
           this.moveDir = dirToOpp;
@@ -159,7 +160,7 @@ export class BotController {
         } else if (roll < 0.86) {
           // Tight Just-Guard parry window before immediate counter
           this.wantBlock = true;
-          this.blockTimer = 0.16;
+          this.blockTimer = isExpertBoss ? 0.2 : 0.16;
         } else if (self.grounded && dy < -35) {
           this.wantJump = true;
         }
@@ -173,7 +174,8 @@ export class BotController {
 
       // 4. Hyper-aggressive pursuit, platform crushing & relentless combo pressure
       if (this.decisionTimer <= 0 && !out.block) {
-        this.decisionTimer = Math.max(0.025, 0.042 - (phase - 1) * 0.005);
+        const baseDecision = Math.max(0.025, 0.042 - (phase - 1) * 0.005);
+        this.decisionTimer = difficulty === 'expert' ? baseDecision * 0.75 : baseDecision;
 
         if (hazardEscapeDir !== 0) {
           this.moveDir = hazardEscapeDir;

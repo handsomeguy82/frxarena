@@ -3,8 +3,10 @@ import { Swords, Users, ShoppingBag, Settings, BarChart3, Info, Coins, Volume2, 
 import { soundEngine } from '../game/audio';
 import { CHARACTERS } from '../game/characters';
 import { MenuBattleShowcase } from '../game/menuShowcase';
+import { getCosmeticById } from '../game/cosmetics';
 import { getTitleById } from '../game/ranks';
 import { socialClient, SocialSnapshot } from '../game/socialClient';
+import { NameplateArt } from './NameplateCard';
 import { RankBadgeCanvas } from './RankBadgeCanvas';
 
 export type ScreenName =
@@ -25,6 +27,7 @@ interface MainMenuProps {
   skinTickets?: number;
   rankPoints?: number;
   equippedTitle?: string;
+  equippedNameplate?: string | null;
   claimableMissionsCount: number;
   canSpinDailyWheel?: boolean;
   hasAffordableShopItem?: boolean;
@@ -45,6 +48,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   skinTickets = 0,
   rankPoints = 1000,
   equippedTitle = 'title_rookie',
+  equippedNameplate = null,
   claimableMissionsCount,
   canSpinDailyWheel = false,
   hasAffordableShopItem = false,
@@ -123,6 +127,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           {social.user && onOpenOwnProfile && (() => {
             const pts = social.cloudProfile?.rankPoints ?? rankPoints;
             const tDef = getTitleById(social.cloudProfile?.equippedTitle ?? equippedTitle);
+            const npDef = getCosmeticById(social.cloudProfile?.equippedNameplate ?? equippedNameplate);
             return (
               <button
                 type="button"
@@ -131,16 +136,21 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   soundEngine.playSfx('click');
                   onOpenOwnProfile();
                 }}
-                className="flex items-center gap-2 px-3 min-h-[44px] bg-[#141824]/95 hover:bg-[#1C2233] border border-amber-500/40 rounded-lg text-slate-100 text-xs font-semibold transition-all active:scale-95"
+                className="relative overflow-hidden flex items-center gap-2 px-3 min-h-[44px] bg-[#141824]/95 hover:bg-[#1C2233] border border-amber-500/40 rounded-lg text-slate-100 text-xs font-semibold transition-all active:scale-95"
                 title="Mở Hồ Sơ & Chọn Danh Hiệu"
               >
-                <RankBadgeCanvas points={pts} size={26} />
-                <div className="text-left leading-tight">
-                  <div className="font-bold text-white truncate max-w-[110px]">
-                    {social.user.username}
-                  </div>
-                  <div className="text-[10px] font-bold" style={{ color: tDef.color }}>
-                    {tDef.name}
+                {npDef?.nameplateStyle && (
+                  <NameplateArt style={npDef.nameplateStyle} className="opacity-90" />
+                )}
+                <div className="relative z-[1] flex items-center gap-2">
+                  <RankBadgeCanvas points={pts} size={26} />
+                  <div className="text-left leading-tight drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+                    <div className="font-bold text-white truncate max-w-[110px]">
+                      {social.user.username}
+                    </div>
+                    <div className="text-[10px] font-bold" style={{ color: tDef.color }}>
+                      {tDef.name}
+                    </div>
                   </div>
                 </div>
               </button>
@@ -186,7 +196,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
               <span>Có gì mới?</span>
               <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-mono-num text-[10px] font-extrabold">
-                U8
+                U9
               </span>
             </button>
           )}
@@ -223,8 +233,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
       <main className="relative z-10 max-w-7xl w-full mx-auto my-auto grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-8 lg:gap-10 items-center py-4 sm:py-8">
         <div className="lg:col-span-7 space-y-4 sm:space-y-6">
           <div>
-            <h1 className="font-display text-5xl sm:text-7xl md:text-8xl font-extrabold italic tracking-tight text-white leading-[0.92]">
-              Frx <span className="text-red-500">Arena!</span>
+            <h1 className="font-display text-5xl sm:text-6xl md:text-7xl font-extrabold italic tracking-tight text-white leading-[0.92]">
+              Frx <span className="text-red-500">Battlegrounds</span>
             </h1>
           </div>
 

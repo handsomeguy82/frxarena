@@ -2,8 +2,8 @@ import { BotDifficulty, CharacterDef, RaidContributionEntry } from './types';
 
 export const RAID_BOSS_ID = 'boss_void_emperor';
 
-// Thời gian cảnh báo né đòn (đếm ngược) của MỌI chiêu Boss: 2.5 giây.
-export const RAID_TELEGRAPH_SEC = 2.5;
+// Thời gian cảnh báo né đòn (đếm ngược) của MỌI chiêu Boss: 1 giây.
+export const RAID_TELEGRAPH_SEC = 1.0;
 
 export const RAID_BALANCE = {
   // Base stats for Boss (exact 5000 HP, no x2 HP/DMG multiplier)
@@ -18,21 +18,24 @@ export const RAID_BALANCE = {
     easy: 3200,
     normal: 4500,
     hard: 5800,
-    expert: 7200,
+    expert: 9000, // +25% from 7200
   } as Record<BotDifficulty, number>,
   OFFLINE_DMG_BY_DIFFICULTY: {
     easy: 0.6,
     normal: 0.85,
     hard: 1.05,
-    expert: 1.3,
+    expert: 1.625, // +25% from 1.3
   } as Record<BotDifficulty, number>,
   // Hệ số nhân thời gian hồi chiêu + khoảng nghỉ giữa 2 chiêu (nhỏ hơn = boss ra chiêu nhanh hơn)
   OFFLINE_CD_BY_DIFFICULTY: {
     easy: 1.3,
     normal: 1.12,
     hard: 1.0,
-    expert: 0.86,
+    expert: 0.645, // 25% faster from 0.86 (0.86 * 0.75)
   } as Record<BotDifficulty, number>,
+  // +25% extra Expert Boss buffs (defense, move speed, dash speed, dash CD, adaptation CD, min/max skill CD)
+  EXPERT_BOSS_BUFF_MULT: 1.25,
+  EXPERT_BOSS_CD_MULT: 0.75,
   OFFLINE_CD_MIN_SEC: 5.5,
   OFFLINE_CD_MAX_SEC: 16,
 
@@ -92,19 +95,25 @@ export const RAID_BALANCE = {
     }
   >,
 
-  // Co-op Raid scaling (2-4 players, capped under 2x)
+  // Co-op Raid scaling: độ khó tăng trực tiếp theo số người trong phòng (VD: 2 người = x2, 3 người = x3, 4 người = x4)
   COOP_HP_BASE: 5000,
   COOP_HP_SCALE_BY_PLAYERS: {
     1: 1.0,
-    2: 1.35,
-    3: 1.65,
-    4: 1.9,
+    2: 2.0,
+    3: 3.0,
+    4: 4.0,
   } as Record<number, number>,
   COOP_DMG_SCALE_BY_PLAYERS: {
     1: 1.0,
-    2: 1.0,
-    3: 1.04,
-    4: 1.08,
+    2: 2.0,
+    3: 3.0,
+    4: 4.0,
+  } as Record<number, number>,
+  COOP_CD_SCALE_BY_PLAYERS: {
+    1: 1.0,
+    2: 0.84,
+    3: 0.72,
+    4: 0.62,
   } as Record<number, number>,
 
   // 4 Phases HP Ratio thresholds (Phase 1 -> 4)

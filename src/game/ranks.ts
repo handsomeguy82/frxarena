@@ -15,14 +15,16 @@ export interface TitleDef {
   name: string;
   color: string;
   description: string;
+  exclusive?: boolean;
+  nameplateStyle?: 'mythical_exclusive';
 }
 
 export const RANK_BALANCE = {
   INITIAL_POINTS: 100,
   ONLINE_WIN_POINTS: 28,
   ONLINE_LOSS_POINTS: -14,
-  ONLINE_WIN_TICKETS: 3,
-  ONLINE_LOSS_TICKETS: 1,
+  ONLINE_WIN_TICKETS: 0,
+  ONLINE_LOSS_TICKETS: 0,
   NORMAL_BOT_WIN_POINTS: 5,
   HARD_BOT_WIN_POINTS: 10,
   EXPERT_BOT_WIN_POINTS: 20,
@@ -39,13 +41,31 @@ export const BOT_WIN_RP_BY_DIFFICULTY: Record<'easy' | 'normal' | 'hard' | 'expe
   expert: RANK_BALANCE.EXPERT_BOT_WIN_POINTS,
 };
 
-export function getBotWinRankPoints(difficulty: string | undefined): number {
+/**
+ * Hệ số RP theo thể thức khi đấu Bot (số hiệp cần thắng = floor(tổng hiệp / 2) + 1):
+ *  - Bo1 (cần 1 hiệp)  : x0.5  — ván ngắn, may rủi cao
+ *  - Bo3 (cần 2 hiệp)  : x1.0  — mức chuẩn (giữ nguyên bảng RP cũ)
+ *  - Bo5 trở lên (>=3) : x1.5  — ván dài, đòi hỏi bền bỉ (chặn trần để không cày RP bằng Bo15)
+ */
+export const BOT_RP_FORMAT_MULTIPLIER = { bo1: 0.5, bo3: 1, bo5: 1.5 } as const;
+
+export function getBotRpFormatMultiplier(totalRounds: number | undefined): number {
+  const rounds = Number.isFinite(totalRounds) ? Math.floor(Number(totalRounds)) : 3;
+  if (rounds <= 1) return BOT_RP_FORMAT_MULTIPLIER.bo1;
+  if (rounds === 2 || rounds === 3) return BOT_RP_FORMAT_MULTIPLIER.bo3;
+  return BOT_RP_FORMAT_MULTIPLIER.bo5;
+}
+
+export function getBotWinRankPoints(difficulty: string | undefined, totalRounds?: number): number {
   const key = (difficulty && difficulty in BOT_WIN_RP_BY_DIFFICULTY ? difficulty : 'normal') as
     | 'easy'
     | 'normal'
     | 'hard'
     | 'expert';
-  return BOT_WIN_RP_BY_DIFFICULTY[key];
+  const base = BOT_WIN_RP_BY_DIFFICULTY[key];
+  if (base <= 0) return 0;
+  // Không truyền số hiệp => coi như Bo3 (mức chuẩn)
+  return Math.max(1, Math.round(base * getBotRpFormatMultiplier(totalRounds)));
 }
 
 // RP khi thắng Boss solo theo độ khó (Boss cho nhiều RP hơn hẳn đánh Bot)
@@ -174,6 +194,14 @@ export const TITLES_CATALOG: TitleDef[] = [
     name: 'Chí Tôn Huyền Thoại',
     color: '#FACC15',
     description: 'Chạm mốc Rank Huyền Thoại (2.600+ Điểm Rank).',
+  },
+  {
+    id: 'title_mythical_sovereign',
+    name: 'Hoa Rừng Thần Thoại',
+    color: '#DCFCE7',
+    description: 'Bảng tên độc quyền: Mở khóa tất cả Skin Mythical (phong cách dây leo hoa trắng rừng xanh).',
+    exclusive: true,
+    nameplateStyle: 'mythical_exclusive',
   },
 ];
 

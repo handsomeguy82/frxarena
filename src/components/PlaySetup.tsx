@@ -15,6 +15,7 @@ interface PlaySetupProps {
   characterLevels: Record<string, number>;
   unlockedAccessories: string[];
   accessoryLevels: Record<string, number>;
+  accessorySlots?: number;
   equippedP1: string[];
   equippedP2: string[];
   equippedSkins: Record<string, string>;
@@ -32,6 +33,7 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
   characterLevels,
   unlockedAccessories,
   accessoryLevels,
+  accessorySlots = 2,
   equippedP1,
   equippedP2,
   equippedSkins,
@@ -73,7 +75,7 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
     const setter = player === 0 ? setP1Acc : setP2Acc;
     setter((prev) => {
       if (prev.includes(accId)) return prev.filter((id) => id !== accId);
-      if (prev.length >= 2) return [prev[1], accId];
+      if (prev.length >= accessorySlots) return [...prev.slice(1), accId];
       return [...prev, accId];
     });
   };
@@ -561,7 +563,7 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
           </div>
           {unlockedAccessories.length > 0 && (
             <div className="pt-2 border-t border-slate-800 space-y-1.5">
-              <div className="text-[10px] sm:text-[11px] text-slate-400">Phụ kiện P1 ({p1Acc.length}/2):</div>
+              <div className="text-[10px] sm:text-[11px] text-slate-400">Phụ kiện P1 ({p1Acc.length}/{accessorySlots}):</div>
               <div className="flex flex-wrap gap-1.5">
                 {unlockedAccessories.map((accId) => {
                   const acc = ACCESSORIES.find((a) => a.id === accId);
@@ -651,7 +653,7 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
           </div>
           {unlockedAccessories.length > 0 && mode !== 'boss' && (
             <div className="pt-2 border-t border-slate-800 space-y-1.5">
-              <div className="text-[10px] sm:text-[11px] text-slate-400">Phụ kiện P2 ({p2Acc.length}/2):</div>
+              <div className="text-[10px] sm:text-[11px] text-slate-400">Phụ kiện P2 ({p2Acc.length}/{accessorySlots}):</div>
               <div className="flex flex-wrap gap-1.5">
                 {unlockedAccessories.map((accId) => {
                   const acc = ACCESSORIES.find((a) => a.id === accId);

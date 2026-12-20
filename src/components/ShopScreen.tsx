@@ -23,8 +23,18 @@ import {
 } from 'lucide-react';
 import { CHARACTERS, getCharacterById } from '../game/characters';
 import {
+  COSMETICS_CATALOG,
+  CosmeticCategory,
+  getOwnedShopCosmeticsCount,
+  SHOP_COSMETICS,
+} from '../game/cosmetics';
+import { NameplateArt } from './NameplateCard';
+import { ProfileFrameOverlay } from './ProfileFrameOverlay';
+import {
   ACCESSORIES,
+  DEFAULT_ACCESSORY_SLOTS,
   formatAccessoryBonuses,
+  getAccessorySlotUpgradeCost,
   getAccessoryUpgradeCost,
   getCharacterLevelScale,
   getCharacterUpgradeCost,
@@ -33,6 +43,7 @@ import {
   hasAffordableAccessory,
   hasAffordableCharacter,
   MAX_ACCESSORY_LEVEL,
+  MAX_ACCESSORY_SLOTS,
   MAX_CHARACTER_LEVEL,
   REQUIRED_EXPERT_WINS_TO_UNLOCK,
 } from '../game/shopData';
@@ -60,8 +71,14 @@ interface ShopScreenProps {
   characterUpgradeProgress: Record<string, CharacterUpgradeProgress>;
   unlockedAccessories: string[];
   accessoryLevels: Record<string, number>;
+  accessorySlots?: number;
   equippedP1: string[];
   equippedP2: string[];
+  ownedCosmetics?: string[];
+  equippedProfileFrame?: string | null;
+  equippedNameplate?: string | null;
+  equippedVictoryEffect?: string | null;
+  equippedModelSwap?: string | null;
   skinTickets: number;
   ownedSkins: string[];
   equippedSkins: Record<string, string>;
@@ -75,7 +92,10 @@ interface ShopScreenProps {
   onUpgradeCharacter: (charId: string) => void;
   onBuyAccessory: (accId: string, price: number) => void;
   onUpgradeAccessory: (accId: string) => void;
+  onUpgradeAccessorySlots?: () => void;
   onToggleEquipAccessory: (player: 0 | 1, accId: string) => void;
+  onBuyCosmetic?: (cosmeticId: string) => void;
+  onEquipCosmetic?: (cosmeticId: string | null, category: CosmeticCategory) => void;
   onRollSkinGacha: (
     count: 1 | 5 | 10,
     currency?: 'tickets' | 'coins'
@@ -91,12 +111,12 @@ interface ShopScreenProps {
 }
 
 const RARITY_BADGES: Record<CharacterSkinDef['rarity'], { label: string; cls: string }> = {
-  common: { label: 'Thường (1 Buff)', cls: 'bg-slate-700/70 text-slate-200 border-slate-500/40' },
-  rare: { label: 'Uncommon (2 Buff)', cls: 'bg-sky-600/25 text-sky-300 border-sky-400/50' },
-  epic: { label: 'Rare (3 Buff)', cls: 'bg-purple-600/25 text-purple-300 border-purple-400/50' },
-  legendary: { label: 'Legend (5 Buff)', cls: 'bg-amber-500/25 text-amber-300 border-amber-400/60' },
+  common: { label: 'Thường (1% Buff)', cls: 'bg-slate-700/70 text-slate-200 border-slate-500/40' },
+  rare: { label: 'Uncommon (2% Buff)', cls: 'bg-sky-600/25 text-sky-300 border-sky-400/50' },
+  epic: { label: 'Rare (3% Buff)', cls: 'bg-purple-600/25 text-purple-300 border-purple-400/50' },
+  legendary: { label: 'Legend (4% Buff)', cls: 'bg-amber-500/25 text-amber-300 border-amber-400/60' },
   mythical: {
-    label: 'Mythical (7 Buff)',
+    label: 'Mythical (5% Buff)',
     cls: 'bg-gradient-to-r from-rose-600/35 to-amber-500/25 text-rose-200 border-rose-400/75',
   },
 };
@@ -153,8 +173,14 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
   characterUpgradeProgress,
   unlockedAccessories,
   accessoryLevels,
+  accessorySlots = DEFAULT_ACCESSORY_SLOTS,
   equippedP1,
   equippedP2,
+  ownedCosmetics = [],
+  equippedProfileFrame = null,
+  equippedNameplate = null,
+  equippedVictoryEffect = null,
+  equippedModelSwap = null,
   skinTickets,
   ownedSkins,
   equippedSkins,
@@ -168,12 +194,16 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
   onUpgradeCharacter,
   onBuyAccessory,
   onUpgradeAccessory,
+  onUpgradeAccessorySlots,
   onToggleEquipAccessory,
+  onBuyCosmetic,
+  onEquipCosmetic,
   onRollSkinGacha,
   onEquipSkin,
   onBack,
 }) => {
-  const [tab, setTab] = useState<'characters' | 'accessories' | 'skins'>('characters');
+  const [tab, setTab] = useState<'characters' | 'accessories' | 'skins' | 'cosmetics'>('characters');
+  const [cosmeticFilter, setCosmeticFilter] = useState<CosmeticCategory | 'all'>('all');
   const [equipTarget, setEquipTarget] = useState<0 | 1>(0);
   const [skinOwnedOnly, setSkinOwnedOnly] = useState(false);
   const [selectedSkinCharId, setSelectedSkinCharId] = useState<string | null>(null);
@@ -368,7 +398,7 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
               Cửa Hàng Đấu Trường
             </h1>
             <p className="text-[11px] sm:text-xs text-slate-400 truncate">
-              Nhân vật Lv.{MAX_CHARACTER_LEVEL} · Phụ kiện Lv.{MAX_ACCESSORY_LEVEL} · Gacha Skin (1–15% Buff)
+              Nhân vật Lv.{MAX_CHARACTER_LEVEL} · Phụ kiện Lv.{MAX_ACCESSORY_LEVEL} (tối đa {MAX_ACCESSORY_SLOTS} slot) · Skin (tối đa 5% chênh lệch)
             </p>
           </div>
         </div>
@@ -388,7 +418,7 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
           </div>
         </div>
 
-        <div className="w-full lg:w-auto grid grid-cols-3 sm:flex items-center gap-1 p-1 bg-[#141824] border border-slate-800 rounded-lg">
+        <div className="w-full lg:w-auto grid grid-cols-2 sm:flex items-center gap-1 p-1 bg-[#141824] border border-slate-800 rounded-lg">
           <button
             onClick={() => {
               soundEngine.playSfx('click');
@@ -445,6 +475,22 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                 {skinTickets}
               </span>
             )}
+          </button>
+          <button
+            onClick={() => {
+              soundEngine.playSfx('click');
+              setTab('cosmetics');
+            }}
+            className={`relative px-2.5 sm:px-4 min-h-[40px] text-xs sm:text-sm font-semibold rounded-md transition-all active:scale-95 flex items-center justify-center gap-1.5 ${
+              tab === 'cosmetics'
+                ? 'bg-pink-500 text-white'
+                : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            <Sparkles className="w-4 h-4 shrink-0" />
+            <span className="truncate">
+              Trang Trí ({getOwnedShopCosmeticsCount(ownedCosmetics)}/{SHOP_COSMETICS.length})
+            </span>
           </button>
         </div>
       </header>
@@ -687,9 +733,40 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
       {tab === 'accessories' && (
         <div className="pt-4 sm:pt-6 space-y-4 sm:space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#141824] border border-slate-800 rounded-xl p-3.5 sm:p-4">
-            <div className="text-xs sm:text-sm text-slate-300">
-              Mỗi đấu sĩ mang tối đa <span className="font-bold text-white">2 phụ kiện</span>. Nâng cấp tối đa{' '}
-              <span className="font-bold text-amber-400">Lv.{MAX_ACCESSORY_LEVEL}</span>.
+            <div className="text-xs sm:text-sm text-slate-300 space-y-1">
+              <div>
+                Mỗi đấu sĩ hiện mang tối đa{' '}
+                <span className="font-bold text-white">{accessorySlots}/{MAX_ACCESSORY_SLOTS} phụ kiện</span>. Nâng cấp tối đa{' '}
+                <span className="font-bold text-amber-400">Lv.{MAX_ACCESSORY_LEVEL}</span>.
+              </div>
+              {(() => {
+                const slotCost = getAccessorySlotUpgradeCost(accessorySlots);
+                if (slotCost === null) {
+                  return (
+                    <div className="text-[11px] font-semibold text-emerald-400">
+                      Đã mở khóa tối đa {MAX_ACCESSORY_SLOTS} slot phụ kiện!
+                    </div>
+                  );
+                }
+                const canBuySlot = coins >= slotCost;
+                return (
+                  <button
+                    disabled={!canBuySlot || !onUpgradeAccessorySlots}
+                    onClick={() => {
+                      soundEngine.playSfx('buy');
+                      onUpgradeAccessorySlots?.();
+                    }}
+                    className={`mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all active:scale-95 ${
+                      canBuySlot
+                        ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                        : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                    }`}
+                  >
+                    <ArrowUpCircle className="w-3.5 h-3.5" />
+                    Mở slot {accessorySlots + 1}/{MAX_ACCESSORY_SLOTS} · {slotCost.toLocaleString()} xu
+                  </button>
+                );
+              })()}
             </div>
             <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto shrink-0">
               <span className="hidden sm:inline text-xs text-slate-400">Trang bị cho:</span>
@@ -701,7 +778,7 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                     : 'bg-slate-800 text-slate-300'
                 }`}
               >
-                Player 1 ({equippedP1.length}/2)
+                Player 1 ({equippedP1.length}/{accessorySlots})
               </button>
               <button
                 onClick={() => setEquipTarget(1)}
@@ -711,7 +788,7 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                     : 'bg-slate-800 text-slate-300'
                 }`}
               >
-                P2 / Bot ({equippedP2.length}/2)
+                P2 / Bot ({equippedP2.length}/{accessorySlots})
               </button>
             </div>
           </div>
@@ -759,6 +836,20 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                     <div className="text-[11px] font-mono-num font-semibold text-sky-300 bg-[#0B0D14] border border-slate-800 rounded-md px-2.5 py-1.5">
                       Hiệu lực Lv.{owned ? level : 1}: {formatAccessoryBonuses(acc, owned ? level : 1)}
                     </div>
+                    {(acc.strength || acc.weakness) && (
+                      <div className="space-y-1 text-[11px]">
+                        {acc.strength && (
+                          <div className="px-2 py-1 rounded bg-emerald-500/10 border border-emerald-500/25 text-emerald-300">
+                            <span className="font-bold">Mặt mạnh:</span> {acc.strength}
+                          </div>
+                        )}
+                        {acc.weakness && (
+                          <div className="px-2 py-1 rounded bg-rose-500/10 border border-rose-500/25 text-rose-300">
+                            <span className="font-bold">Mặt yếu:</span> {acc.weakness}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {owned ? (
@@ -816,6 +907,160 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                     >
                       <Coins className="w-4 h-4" />
                       {acc.price} Coins
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {tab === 'cosmetics' && (
+        <div className="pt-4 sm:pt-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#141824] border border-pink-500/30 rounded-xl p-4">
+            <div className="space-y-0.5">
+              <h2 className="font-display text-xl font-bold uppercase text-white flex items-center gap-2">
+                <Sparkles className="w-5 h-5 text-pink-400" />
+                Cửa Hàng Trang Trí Thuần Túy
+              </h2>
+              <p className="text-xs text-slate-300">
+                Mua bằng xu (<span className="font-bold text-pink-300">{getOwnedShopCosmeticsCount(ownedCosmetics)}/{SHOP_COSMETICS.length}</span> trang trí Shop) ·{' '}
+                <span className="font-bold text-emerald-400">Không ảnh hưởng chỉ số PvP</span>. Mở khóa full 30 để nhận <span className="font-bold text-sky-300">Hiệu Ứng Vịt Lặn Hồ Sen</span> độc quyền!
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: 'all', label: 'Tất cả' },
+                  { id: 'profile_frame', label: 'Khung hồ sơ' },
+                  { id: 'nameplate', label: 'Bảng tên' },
+                  { id: 'victory_effect', label: 'Hiệu ứng kết liễu' },
+                  { id: 'model_swap', label: 'Đổi model' },
+                ] as const
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  onClick={() => setCosmeticFilter(f.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                    cosmeticFilter === f.id
+                      ? 'bg-pink-500 text-white'
+                      : 'bg-slate-800 text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
+            {COSMETICS_CATALOG.filter((c) => cosmeticFilter === 'all' || c.category === cosmeticFilter).map((item) => {
+              const owned = ownedCosmetics.includes(item.id);
+              const equipped =
+                (item.category === 'profile_frame' && equippedProfileFrame === item.id) ||
+                (item.category === 'nameplate' && equippedNameplate === item.id) ||
+                (item.category === 'victory_effect' && equippedVictoryEffect === item.id) ||
+                (item.category === 'model_swap' && equippedModelSwap === item.id);
+              const canAfford = !owned && coins >= item.price;
+              const categoryLabel =
+                item.category === 'profile_frame'
+                  ? 'Khung hồ sơ'
+                  : item.category === 'nameplate'
+                    ? 'Bảng tên'
+                    : item.category === 'victory_effect'
+                      ? (item.victoryKind === 'blue_lightning' ? 'Hiệu ứng thắng' : 'Hiệu ứng kết liễu')
+                      : 'Đổi model';
+
+              return (
+                <div
+                  key={item.id}
+                  className={`bg-[#141824] border rounded-xl p-4 flex flex-col justify-between gap-4 ${
+                    equipped ? 'border-pink-400 shadow-[0_0_20px_rgba(236,72,153,0.2)]' : 'border-slate-800'
+                  }`}
+                >
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border border-white/15"
+                        style={{ backgroundColor: `${item.primaryColor}22`, color: item.primaryColor }}
+                      >
+                        {item.exclusive ? 'Độc Quyền' : categoryLabel}
+                      </span>
+                      <span className={`text-[10px] font-semibold ${item.exclusive ? 'text-amber-300' : 'text-emerald-400'}`}>
+                        {item.exclusive ? 'Thành Tựu' : '0% PvP'}
+                      </span>
+                    </div>
+                    {item.nameplateStyle ? (
+                      <div className="relative overflow-hidden h-16 rounded-lg border border-white/15 flex items-center gap-3 px-3.5 shadow-inner">
+                        <NameplateArt style={item.nameplateStyle} />
+                        <div className="relative z-[1] flex items-center gap-2.5 min-w-0">
+                          <div className="w-8 h-8 rounded-full bg-white/15 border border-white/30 flex items-center justify-center text-xs font-extrabold text-white shrink-0 backdrop-blur-xs">
+                            FB
+                          </div>
+                          <div className="min-w-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+                            <div className="font-bold text-sm text-white truncate">
+                              {item.name.replace(/^Bảng Tên:\s*/i, '')}
+                            </div>
+                            <div className="text-[10px] text-white/80 font-semibold">
+                              Xem trước bảng tên
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div
+                        className={`relative overflow-hidden h-16 rounded-lg border flex items-center justify-center ${item.frameClass || 'border-slate-700'}`}
+                        style={{
+                          background: `linear-gradient(135deg, ${item.primaryColor}26, ${item.secondaryColor}40)`,
+                        }}
+                      >
+                        <ProfileFrameOverlay effect={item.discordEffect} compact />
+                        <span className="relative z-[2] font-display text-lg font-extrabold uppercase tracking-wider text-white drop-shadow">
+                          {item.frameBadge || item.name}
+                        </span>
+                      </div>
+                    )}
+                    <div>
+                      <h3 className="font-display text-xl font-bold text-white">{item.name}</h3>
+                      <p className="text-xs text-slate-300 leading-relaxed">{item.description}</p>
+                    </div>
+                  </div>
+
+                  {owned ? (
+                    <button
+                      onClick={() => {
+                        soundEngine.playSfx('click');
+                        onEquipCosmetic?.(equipped ? null : item.id, item.category);
+                      }}
+                      className={`w-full min-h-[42px] rounded-lg text-sm font-semibold transition-all active:scale-95 ${
+                        equipped
+                          ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+                          : 'bg-slate-800 text-white hover:bg-slate-700'
+                      }`}
+                    >
+                      {equipped ? 'Đang dùng (Nhấn để gỡ)' : 'Trang bị ngay'}
+                    </button>
+                  ) : item.exclusive ? (
+                    <div className="w-full min-h-[42px] px-3 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 bg-amber-500/10 border border-amber-400/35 text-amber-200 text-center">
+                      <Lock className="w-3.5 h-3.5 shrink-0 text-amber-300" />
+                      <span>{item.unlockHint || 'Nhận từ thành tựu độc quyền'}</span>
+                    </div>
+                  ) : (
+                    <button
+                      disabled={!canAfford || !onBuyCosmetic}
+                      onClick={() => {
+                        soundEngine.playSfx('buy');
+                        onBuyCosmetic?.(item.id);
+                      }}
+                      className={`w-full min-h-[42px] rounded-lg text-sm font-semibold flex items-center justify-center gap-1.5 transition-all active:scale-95 ${
+                        canAfford
+                          ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                          : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                      }`}
+                    >
+                      <Coins className="w-4 h-4" />
+                      {item.price.toLocaleString()} xu
                     </button>
                   )}
                 </div>

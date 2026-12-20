@@ -24,8 +24,15 @@ import {
   ChevronRight,
   BarChart3,
   UserCheck,
+  Activity,
+  History,
+  LockOpen,
+  RotateCcw,
+  Send,
+  Swords,
+  Trophy,
 } from 'lucide-react';
-import type { WhatsNewGiftCodeEntry, WhatsNewSectionPayload } from '../game/types';
+import type { SeasonRewardTier, WhatsNewGiftCodeEntry, WhatsNewSectionPayload } from '../game/types';
 import { soundEngine } from '../game/audio';
 import { copyTextToClipboard } from '../game/clipboard';
 import { CHARACTERS } from '../game/characters';
@@ -42,7 +49,7 @@ interface AdminModalProps {
   initialTab?: AdminTab;
 }
 
-type AdminTab = 'codes' | 'users' | 'broadcast' | 'backup';
+type AdminTab = 'overview' | 'codes' | 'users' | 'broadcast' | 'season' | 'backup';
 type UnlockMode = 'none' | 'all' | 'select';
 
 const STATUS_BADGE: Record<FriendPresenceStatus, { label: string; cls: string; dot: string }> = {
@@ -70,13 +77,92 @@ const STATUS_BADGE: Record<FriendPresenceStatus, { label: string; cls: string; d
 
 const BUILT_IN_PUBLIC_CODES = new Set(['TAMBIETTITANVAMRBIT', 'UPDATE7VUIVE', 'UDP6']);
 
-export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'codes' }) => {
+export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'overview' }) => {
   const [admin, setAdmin] = useState<AdminSnapshot | null>(() => socialClient.getAdminState());
   const [tab, setTab] = useState<AdminTab>(initialTab);
   const [loading, setLoading] = useState(false);
   const [busyToggle, setBusyToggle] = useState(false);
   const [busyCreate, setBusyCreate] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+
+  // Season config editor state
+  const [adminUserIdInput, setAdminUserIdInput] = useState('');
+  const [busyAdminAssign, setBusyAdminAssign] = useState(false);
+  const [confirmClearAdmin, setConfirmClearAdmin] = useState(false);
+  const [copiedUserId, setCopiedUserId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setAdminUserIdInput(admin?.adminUserId ?? '');
+  }, [admin?.adminUserId]);
+
+  const handleAssignAdminUserId = async (targetId: string | null) => {
+    setBusyAdminAssign(true);
+    setConfirmClearAdmin(false);
+    setFeedback(null);
+    const res = await socialClient.setAdminUserId(targetId ? targetId.trim() : null);
+    setBusyAdminAssign(false);
+    setFeedback({
+      ok: Boolean(res.ok),
+      text: res.ok
+        ? res.message || 'Đã cập nhật quyền Admin duy nhất!'
+        : res.error || 'Không thể cập nhật quyền Admin.',
+    });
+  };
+
+  const [seasonEnabled, setSeasonEnabled] = useState(true);
+  const [seasonName, setSeasonName] = useState('Mùa 1');
+  const [seasonDurationDays, setSeasonDurationDays] = useState(30);
+  const [seasonAutoReset, setSeasonAutoReset] = useState(true);
+  const [seasonSoftRatio, setSeasonSoftRatio] = useState(50);
+  const [seasonBasePoints, setSeasonBasePoints] = useState(100);
+  const [seasonRewards, setSeasonRewards] = useState<SeasonRewardTier[]>([]);
+  const [seasonBusy, setSeasonBusy] = useState(false);
+  const [confirmSeasonReset, setConfirmSeasonReset] = useState(false);
+
+  useEffect(() => {
+    const s = admin?.season;
+    if (!s) return;
+    setSeasonEnabled(s.enabled);
+    setSeasonName(s.name);
+    setSeasonDurationDays(s.durationDays);
+    setSeasonAutoReset(s.autoReset);
+    setSeasonSoftRatio(Math.round(s.softResetRatio * 100));
+    setSeasonBasePoints(s.baseResetPoints);
+    setSeasonRewards(s.rewards.map((r) => ({ ...r })));
+  }, [admin?.season?.seasonNumber, admin?.season?.startedAt, admin?.season?.name]);
+
+  const handleSaveSeason = async () => {
+    setSeasonBusy(true);
+    setFeedback(null);
+    const res = await socialClient.updateAdminSeason({
+      enabled: seasonEnabled,
+      name: seasonName.trim() || `Mùa ${admin?.season?.seasonNumber ?? 1}`,
+      durationDays: Math.max(1, Math.min(365, Number(seasonDurationDays) || 30)),
+      autoReset: seasonAutoReset,
+      softResetRatio: Math.max(0, Math.min(1, (Number(seasonSoftRatio) || 0) / 100)),
+      baseResetPoints: Math.max(0, Number(seasonBasePoints) || 0),
+      rewards: seasonRewards,
+    });
+    setSeasonBusy(false);
+    setFeedback({
+      ok: Boolean(res.ok),
+      text: res.ok ? 'Đã lưu cấu hình mùa giải!' : res.error || 'Không thể lưu mùa giải.',
+    });
+  };
+
+  const handleManualResetSeason = async () => {
+    setSeasonBusy(true);
+    setConfirmSeasonReset(false);
+    setFeedback(null);
+    const res = await socialClient.resetAdminSeason();
+    setSeasonBusy(false);
+    setFeedback({
+      ok: Boolean(res.ok),
+      text: res.ok
+        ? 'Đã kết thúc mùa cũ, trao thưởng và reset rank cho người chơi!'
+        : res.error || 'Không thể reset mùa giải.',
+    });
+  };
 
   // Create gift code state
   const [codeInput, setCodeInput] = useState('');
@@ -130,6 +216,16 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'c
     json: string;
     usersCount: number;
   } | null>(null);
+
+  // Mass reward & room/user quick-action state
+  const [massScope, setMassScope] = useState<'online' | 'all'>('online');
+  const [massCoins, setMassCoins] = useState('500');
+  const [massTickets, setMassTickets] = useState('2');
+  const [massNote, setMassNote] = useState('');
+  const [busyMassReward, setBusyMassReward] = useState(false);
+  const [busyRoomCode, setBusyRoomCode] = useState<string | null>(null);
+  const [userActionBusy, setUserActionBusy] = useState<string | null>(null);
+  const [userAmountById, setUserAmountById] = useState<Record<string, string>>({});
 
   useEffect(() => {
     setTab(initialTab);
@@ -541,6 +637,71 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'c
 
   const fmtNum = (n: number) => Math.round(n || 0).toLocaleString('vi-VN');
 
+  const handleCloseRoom = async (code: string) => {
+    if (busyRoomCode) return;
+    soundEngine.playSfx('click');
+    setBusyRoomCode(code);
+    const res = await socialClient.closeAdminRoom(code, 'Quản trị viên đã đóng phòng này.');
+    setBusyRoomCode(null);
+    if (res.ok) {
+      soundEngine.playSfx('buy');
+      setFeedback({ ok: true, text: res.message || `Đã đóng phòng ${code}!` });
+    } else {
+      setFeedback({ ok: false, text: res.error || 'Không thể đóng phòng.' });
+    }
+  };
+
+  const handleUserAction = async (
+    userId: string,
+    action: Parameters<typeof socialClient.updateAdminUser>[0]['action'],
+    amount?: number
+  ) => {
+    const busyKey = `${userId}:${action}`;
+    if (userActionBusy) return;
+    soundEngine.playSfx('click');
+    setUserActionBusy(busyKey);
+    const res = await socialClient.updateAdminUser({ userId, action, amount });
+    setUserActionBusy(null);
+    if (res.ok) {
+      soundEngine.playSfx('buy');
+      setFeedback({ ok: true, text: res.message || 'Đã cập nhật người chơi!' });
+    } else {
+      setFeedback({ ok: false, text: res.error || 'Không thể cập nhật người chơi.' });
+    }
+  };
+
+  const handleMassReward = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busyMassReward) return;
+    soundEngine.playSfx('click');
+    setBusyMassReward(true);
+    const res = await socialClient.sendAdminMassReward({
+      scope: massScope,
+      coins: Math.max(0, Math.floor(Number(massCoins) || 0)),
+      skinTickets: Math.max(0, Math.floor(Number(massTickets) || 0)),
+      note: massNote.trim(),
+    });
+    setBusyMassReward(false);
+    if (res.ok) {
+      soundEngine.playSfx('buy');
+      setMassNote('');
+      setFeedback({ ok: true, text: res.message || 'Đã phát quà toàn server!' });
+    } else {
+      setFeedback({ ok: false, text: res.error || 'Không thể phát quà.' });
+    }
+  };
+
+  const rooms = admin?.rooms ?? [];
+  const auditLogs = admin?.auditLogs ?? [];
+  const totalServerCoins = useMemo(
+    () => users.reduce((sum, u) => sum + (Number(u.coins) || 0), 0),
+    [users]
+  );
+  const onlineUsersCount = useMemo(
+    () => users.filter((u) => u.status !== 'offline').length,
+    [users]
+  );
+
   const renderUserSection = (
     key: string,
     title: string,
@@ -623,7 +784,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'c
                 Trang Quản Trị Admin
               </h2>
               <p className="text-[11px] sm:text-xs text-slate-400 mt-1">
-                Tạo Giftcode · Theo dõi User · Bật/Tắt Sự kiện x2 Coin Boost
+                Tổng quan · Phòng đấu · Giftcode · Điều khiển User · Phát quà toàn Server
               </p>
             </div>
           </div>
@@ -714,14 +875,29 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'c
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="grid grid-cols-2 sm:flex items-center gap-1 p-1 bg-[#0B0E18] border border-slate-800 rounded-lg w-full sm:w-auto">
+            <div className="grid grid-cols-2 sm:flex items-center gap-1 p-1 bg-[#0B0E18] border border-slate-800 rounded-lg w-full sm:w-auto flex-wrap">
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playSfx('click');
+                  setTab('overview');
+                }}
+                className={`px-3 sm:px-3.5 min-h-[42px] rounded-md text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+                  tab === 'overview'
+                    ? 'bg-indigo-500 text-white'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                <Activity className="w-4 h-4 shrink-0" />
+                <span className="truncate">Tổng quan ({rooms.length})</span>
+              </button>
               <button
                 type="button"
                 onClick={() => {
                   soundEngine.playSfx('click');
                   setTab('codes');
                 }}
-                className={`px-3 sm:px-4 min-h-[42px] rounded-md text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+                className={`px-3 sm:px-3.5 min-h-[42px] rounded-md text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors ${
                   tab === 'codes'
                     ? 'bg-amber-500 text-slate-950'
                     : 'text-slate-300 hover:text-white'
@@ -764,6 +940,21 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'c
                 type="button"
                 onClick={() => {
                   soundEngine.playSfx('click');
+                  setTab('season');
+                }}
+                className={`px-3 sm:px-4 min-h-[42px] rounded-md text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+                  tab === 'season'
+                    ? 'bg-amber-500 text-slate-950'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                <Trophy className="w-4 h-4 shrink-0" />
+                <span className="truncate">Mùa giải</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playSfx('click');
                   setTab('backup');
                 }}
                 className={`px-3 sm:px-4 min-h-[42px] rounded-md text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors ${
@@ -793,7 +984,202 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'c
 
         {/* Body */}
         <div className="p-4 sm:p-6 overflow-y-auto flex-1 space-y-5">
-          {tab === 'codes' ? (
+          {tab === 'overview' ? (
+            <div className="space-y-5">
+              {/* Server KPI Cards */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="rounded-xl border border-slate-800 bg-[#141824] p-3.5">
+                  <div className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">
+                    Tổng tài khoản
+                  </div>
+                  <div className="font-mono-num text-2xl font-extrabold text-white mt-1">
+                    {fmtNum(users.length)}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/20 p-3.5">
+                  <div className="text-[11px] uppercase tracking-wider text-emerald-300 font-semibold">
+                    Đang Online
+                  </div>
+                  <div className="font-mono-num text-2xl font-extrabold text-emerald-300 mt-1">
+                    {fmtNum(onlineUsersCount)}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-sky-500/30 bg-sky-950/20 p-3.5">
+                  <div className="text-[11px] uppercase tracking-wider text-sky-300 font-semibold">
+                    Phòng đang mở
+                  </div>
+                  <div className="font-mono-num text-2xl font-extrabold text-sky-300 mt-1">
+                    {fmtNum(rooms.length)}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-amber-500/30 bg-amber-950/20 p-3.5">
+                  <div className="text-[11px] uppercase tracking-wider text-amber-300 font-semibold">
+                    Tổng Xu lưu hành
+                  </div>
+                  <div className="font-mono-num text-2xl font-extrabold text-amber-300 mt-1">
+                    {fmtNum(totalServerCoins)}
+                  </div>
+                </div>
+              </div>
+
+              {/* Mass Reward Form */}
+              <form
+                onSubmit={handleMassReward}
+                className="rounded-xl border border-amber-500/35 bg-[#141824] p-4 space-y-3"
+              >
+                <div className="flex items-center gap-2 border-b border-slate-800 pb-2">
+                  <Send className="w-4 h-4 text-amber-400" />
+                  <h3 className="font-display text-xl font-bold uppercase text-amber-300">
+                    Phát Quà Toàn Server
+                  </h3>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-400 mb-1">
+                      Đối tượng nhận
+                    </label>
+                    <select
+                      value={massScope}
+                      onChange={(e) => setMassScope(e.target.value === 'all' ? 'all' : 'online')}
+                      className="w-full min-h-[42px] px-3 rounded-lg bg-[#0B0D14] border border-slate-700 text-sm text-white"
+                    >
+                      <option value="online">Người đang Online ({onlineUsersCount})</option>
+                      <option value="all">Toàn bộ tài khoản ({users.length})</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-400 mb-1">
+                      Số Xu thưởng
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={500000}
+                      value={massCoins}
+                      onChange={(e) => setMassCoins(e.target.value)}
+                      className="w-full min-h-[42px] px-3 rounded-lg bg-[#0B0D14] border border-slate-700 text-sm text-white font-mono-num"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-400 mb-1">
+                      Vé Gacha Skin
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={500}
+                      value={massTickets}
+                      onChange={(e) => setMassTickets(e.target.value)}
+                      className="w-full min-h-[42px] px-3 rounded-lg bg-[#0B0D14] border border-slate-700 text-sm text-white font-mono-num"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-400 mb-1">
+                      Lời nhắn (tùy chọn)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={120}
+                      placeholder="VD: Quà bảo trì!"
+                      value={massNote}
+                      onChange={(e) => setMassNote(e.target.value)}
+                      className="w-full min-h-[42px] px-3 rounded-lg bg-[#0B0D14] border border-slate-700 text-sm text-white"
+                    />
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  disabled={busyMassReward}
+                  className="px-4 min-h-[42px] rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center gap-2 disabled:opacity-50"
+                >
+                  <Gift className="w-4 h-4" />
+                  {busyMassReward ? 'Đang phát quà...' : 'Phát Quà & Thông Báo Ngay'}
+                </button>
+              </form>
+
+              {/* Live Rooms Monitor */}
+              <div className="rounded-xl border border-slate-800 bg-[#141824] overflow-hidden">
+                <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2">
+                  <h3 className="font-display text-xl font-bold uppercase text-sky-300 flex items-center gap-2">
+                    <Swords className="w-4 h-4" />
+                    Phòng Đấu Đang Mở ({rooms.length})
+                  </h3>
+                </div>
+                {rooms.length === 0 ? (
+                  <div className="p-6 text-center text-sm text-slate-500">
+                    Hiện không có phòng online nào đang hoạt động.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-slate-800">
+                    {rooms.map((r) => (
+                      <div
+                        key={r.code}
+                        className="px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-mono-num text-xs font-extrabold px-2 py-0.5 rounded bg-sky-500/20 border border-sky-400/40 text-sky-200">
+                              {r.code}
+                            </span>
+                            <span className="font-bold text-sm text-white truncate">
+                              {r.roomName}
+                            </span>
+                            <span className="text-[10px] uppercase px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
+                              {r.status}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-400 mt-0.5">
+                            Host: <strong className="text-slate-200">{r.hostName}</strong> · Map: {r.mapId} · Chế độ: {r.variant} · {r.memberCount}/{r.maxPlayers} người · {r.visibility}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={busyRoomCode === r.code}
+                          onClick={() => void handleCloseRoom(r.code)}
+                          className="px-3 min-h-[36px] rounded-lg bg-rose-600/90 hover:bg-rose-500 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          {busyRoomCode === r.code ? 'Đang đóng...' : 'Đóng phòng'}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Admin Audit Log */}
+              <div className="rounded-xl border border-slate-800 bg-[#141824] overflow-hidden">
+                <div className="px-4 py-3 border-b border-slate-800 flex items-center gap-2">
+                  <History className="w-4 h-4 text-purple-300" />
+                  <h3 className="font-display text-xl font-bold uppercase text-purple-200">
+                    Nhật Ký Thao Tác Admin ({auditLogs.length})
+                  </h3>
+                </div>
+                {auditLogs.length === 0 ? (
+                  <div className="p-5 text-center text-xs text-slate-500">
+                    Chưa có nhật ký thao tác nào trong phiên máy chủ này.
+                  </div>
+                ) : (
+                  <div className="max-h-56 overflow-y-auto divide-y divide-slate-800/80">
+                    {auditLogs.map((log) => (
+                      <div key={log.id} className="px-4 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="font-mono-num text-[10px] uppercase px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-200 mr-2">
+                            {log.action}
+                          </span>
+                          <span className="font-bold text-white mr-1.5">{log.target}</span>
+                          <span className="text-slate-300">{log.detail}</span>
+                        </div>
+                        <span className="font-mono-num text-[10px] text-slate-500 shrink-0">
+                          {new Date(log.ts).toLocaleTimeString('vi-VN')}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : tab === 'codes' ? (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
               {/* Create Gift Code Form */}
               <form
@@ -1106,6 +1492,72 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'c
                 </div>
               </div>
 
+              {/* Single Primary Admin User ID Configuration */}
+              <div className="bg-[#141824] border border-amber-500/35 rounded-xl p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0" />
+                    <span className="font-bold text-sm text-amber-300">
+                      Quyền Admin Duy Nhất (theo User ID)
+                    </span>
+                  </div>
+                  <span className="text-[11px] font-mono-num text-slate-300">
+                    {admin?.adminUserId
+                      ? `Đang chỉ định: ${users.find((x) => x.id === admin.adminUserId)?.username || 'User'} (${admin.adminUserId})`
+                      : 'Chưa thiết lập'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-400">
+                  Khi thiết lập ID tài khoản tại đây, chỉ duy nhất tài khoản đó mới có quyền mở tab Admin (kể cả khi người khác biết code mở khóa).
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    value={adminUserIdInput}
+                    onChange={(e) => setAdminUserIdInput(e.target.value)}
+                    placeholder="VD: 3ea6d847-9c48-4769-bbca-216dbdf3d30f"
+                    className="flex-1 min-w-[240px] min-h-[40px] px-3 rounded-lg bg-[#0B0D14] border border-slate-700 focus:border-amber-400 focus:outline-none text-xs font-mono-num text-white placeholder:text-slate-500"
+                  />
+                  <button
+                    type="button"
+                    disabled={busyAdminAssign || !adminUserIdInput.trim()}
+                    onClick={() => handleAssignAdminUserId(adminUserIdInput)}
+                    className="px-3.5 min-h-[40px] rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-45 text-slate-950 text-xs font-bold"
+                  >
+                    Thiết lập Admin duy nhất
+                  </button>
+                  {admin?.adminUserId && !confirmClearAdmin && (
+                    <button
+                      type="button"
+                      disabled={busyAdminAssign}
+                      onClick={() => setConfirmClearAdmin(true)}
+                      className="px-3 min-h-[40px] rounded-lg bg-rose-600/20 hover:bg-rose-600/35 border border-rose-500/40 text-rose-200 text-xs font-bold"
+                    >
+                      Gỡ quyền
+                    </button>
+                  )}
+                  {confirmClearAdmin && (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={busyAdminAssign}
+                        onClick={() => handleAssignAdminUserId(null)}
+                        className="px-3 min-h-[40px] rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold"
+                      >
+                        Xác nhận gỡ
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmClearAdmin(false)}
+                        className="px-2.5 min-h-[40px] rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold"
+                      >
+                        Hủy
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
               <div className="relative">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
@@ -1203,11 +1655,16 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'c
                             )}
                             <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${badge.dot}`} />
                             <div className="min-w-0">
-                              <div className="font-semibold text-sm text-white truncate">
-                                {u.username}
+                              <div className="font-semibold text-sm text-white truncate flex items-center gap-2">
+                                <span>{u.username}</span>
+                                {admin?.adminUserId === u.id && (
+                                  <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-amber-300 text-[10px] font-bold">
+                                    ADMIN DUY NHẤT
+                                  </span>
+                                )}
                               </div>
                               <div className="text-[11px] text-slate-400 font-mono-num">
-                                Tạo: {dateStr} · {u.friendsCount} bạn bè · {fmtNum(u.coins)} xu ·{' '}
+                                ID: {u.id} · Tạo: {dateStr} · {u.friendsCount} bạn bè · {fmtNum(u.coins)} xu ·{' '}
                                 {unlockedIds.length} nhân vật
                               </div>
                             </div>
@@ -1221,6 +1678,34 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'c
 
                         {userOpen && (
                           <div className="space-y-2 pl-0 sm:pl-7">
+                            <div className="flex flex-wrap items-center gap-2 p-2.5 rounded-lg bg-[#0B0D14] border border-slate-800 text-xs">
+                              <span className="font-mono-num text-slate-300 break-all">ID: {u.id}</span>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const ok = await copyTextToClipboard(u.id);
+                                  if (ok) {
+                                    setCopiedUserId(u.id);
+                                    setTimeout(() => setCopiedUserId((prev) => (prev === u.id ? null : prev)), 1500);
+                                  }
+                                }}
+                                className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 flex items-center gap-1"
+                              >
+                                {copiedUserId === u.id ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                                {copiedUserId === u.id ? 'Đã copy' : 'Copy ID'}
+                              </button>
+                              {admin?.adminUserId !== u.id && (
+                                <button
+                                  type="button"
+                                  disabled={busyAdminAssign}
+                                  onClick={() => handleAssignAdminUserId(u.id)}
+                                  className="px-2.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-200 font-semibold flex items-center gap-1 ml-auto"
+                                >
+                                  <ShieldCheck className="w-3 h-3" />
+                                  Đặt làm Admin duy nhất
+                                </button>
+                              )}
+                            </div>
                             {renderUserSection(
                               `u:${u.id}:stats`,
                               'Stats',
@@ -1257,6 +1742,159 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'c
                                   ))}
                                 </div>
                               )
+                            )}
+                            {renderUserSection(
+                              `u:${u.id}:actions`,
+                              'Điều khiển nhanh Admin',
+                              <LockOpen className="w-3.5 h-3.5 text-amber-400" />,
+                              `Trang trí: ${u.ownedCosmeticsCount ?? 0} · Danh hiệu: ${u.unlockedTitlesCount ?? 0}`,
+                              <div className="space-y-3">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <input
+                                    type="number"
+                                    placeholder="Số lượng (vd: 1000)"
+                                    value={userAmountById[u.id] ?? '500'}
+                                    onChange={(e) =>
+                                      setUserAmountById((prev) => ({
+                                        ...prev,
+                                        [u.id]: e.target.value,
+                                      }))
+                                    }
+                                    className="w-32 min-h-[36px] px-2.5 rounded-lg bg-[#141824] border border-slate-700 text-xs text-white font-mono-num"
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(userActionBusy)}
+                                    onClick={() =>
+                                      void handleUserAction(
+                                        u.id,
+                                        'add_coins',
+                                        Math.floor(Number(userAmountById[u.id] ?? 500) || 0)
+                                      )
+                                    }
+                                    className="px-2.5 min-h-[36px] rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold"
+                                  >
+                                    + Xu
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(userActionBusy)}
+                                    onClick={() =>
+                                      void handleUserAction(
+                                        u.id,
+                                        'set_coins',
+                                        Math.max(0, Math.floor(Number(userAmountById[u.id] ?? 500) || 0))
+                                      )
+                                    }
+                                    className="px-2.5 min-h-[36px] rounded-lg bg-amber-900/60 hover:bg-amber-800/70 border border-amber-500/40 text-amber-200 text-xs font-bold"
+                                  >
+                                    Đặt Xu
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(userActionBusy)}
+                                    onClick={() =>
+                                      void handleUserAction(
+                                        u.id,
+                                        'add_tickets',
+                                        Math.floor(Number(userAmountById[u.id] ?? 5) || 0)
+                                      )
+                                    }
+                                    className="px-2.5 min-h-[36px] rounded-lg bg-fuchsia-500 hover:bg-fuchsia-400 text-slate-950 text-xs font-bold"
+                                  >
+                                    + Vé Skin
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(userActionBusy)}
+                                    onClick={() =>
+                                      void handleUserAction(
+                                        u.id,
+                                        'add_rp',
+                                        Math.floor(Number(userAmountById[u.id] ?? 100) || 0)
+                                      )
+                                    }
+                                    className="px-2.5 min-h-[36px] rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold"
+                                  >
+                                    + RP
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(userActionBusy)}
+                                    onClick={() =>
+                                      void handleUserAction(
+                                        u.id,
+                                        'set_rp',
+                                        Math.max(0, Math.floor(Number(userAmountById[u.id] ?? 1000) || 0))
+                                      )
+                                    }
+                                    className="px-2.5 min-h-[36px] rounded-lg bg-sky-900/60 hover:bg-sky-800/70 border border-sky-500/40 text-sky-200 text-xs font-bold"
+                                  >
+                                    Đặt RP
+                                  </button>
+                                </div>
+
+                                <div className="flex flex-wrap gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(userActionBusy)}
+                                    onClick={() => void handleUserAction(u.id, 'unlock_all_chars')}
+                                    className="px-2.5 min-h-[34px] rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/40 text-emerald-200 text-[11px] font-bold"
+                                  >
+                                    Mở Full NV
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(userActionBusy)}
+                                    onClick={() => void handleUserAction(u.id, 'unlock_all_accessories')}
+                                    className="px-2.5 min-h-[34px] rounded-lg bg-cyan-600/25 hover:bg-cyan-600/40 border border-cyan-500/40 text-cyan-200 text-[11px] font-bold"
+                                  >
+                                    Mở Full PK (4 ô)
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(userActionBusy)}
+                                    onClick={() => void handleUserAction(u.id, 'unlock_all_skins')}
+                                    className="px-2.5 min-h-[34px] rounded-lg bg-fuchsia-600/25 hover:bg-fuchsia-600/40 border border-fuchsia-500/40 text-fuchsia-200 text-[11px] font-bold"
+                                  >
+                                    Mở Full Skin
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(userActionBusy)}
+                                    onClick={() => void handleUserAction(u.id, 'unlock_all_cosmetics')}
+                                    className="px-2.5 min-h-[34px] rounded-lg bg-pink-600/25 hover:bg-pink-600/40 border border-pink-500/40 text-pink-200 text-[11px] font-bold"
+                                  >
+                                    Mở Full Trang Trí
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(userActionBusy)}
+                                    onClick={() => void handleUserAction(u.id, 'unlock_all_titles')}
+                                    className="px-2.5 min-h-[34px] rounded-lg bg-indigo-600/25 hover:bg-indigo-600/40 border border-indigo-500/40 text-indigo-200 text-[11px] font-bold"
+                                  >
+                                    Mở Full Danh Hiệu
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(userActionBusy)}
+                                    onClick={() => void handleUserAction(u.id, 'reset_boss_daily')}
+                                    className="px-2.5 min-h-[34px] rounded-lg bg-amber-600/20 hover:bg-amber-600/35 border border-amber-500/40 text-amber-200 text-[11px] font-bold inline-flex items-center gap-1"
+                                  >
+                                    <RotateCcw className="w-3 h-3" />
+                                    Reset Boss Ngày
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(userActionBusy)}
+                                    onClick={() => void handleUserAction(u.id, 'reset_stats')}
+                                    className="px-2.5 min-h-[34px] rounded-lg bg-rose-600/20 hover:bg-rose-600/35 border border-rose-500/40 text-rose-200 text-[11px] font-bold inline-flex items-center gap-1"
+                                  >
+                                    <RotateCcw className="w-3 h-3" />
+                                    Reset Chỉ Số
+                                  </button>
+                                </div>
+                              </div>
                             )}
                           </div>
                         )}
@@ -1664,7 +2302,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'c
                 </button>
               </form>
             </div>
-          ) : (
+          ) : tab === 'backup' ? (
             <div className="space-y-5">
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 {/* Export & Restore card */}
@@ -1791,7 +2429,205 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'c
                 </div>
               </div>
             </div>
-          )}
+          ) : tab === 'season' ? (
+            <div className="space-y-5">
+              <div className="rounded-xl border border-amber-500/30 bg-[#141824] p-4 sm:p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="font-display text-xl font-bold uppercase text-amber-300">
+                      Quản lý Mùa Giải (Season #{admin?.season?.seasonNumber ?? 1})
+                    </h3>
+                    <p className="text-xs text-slate-400">
+                      {admin?.season
+                        ? `Kết thúc dự kiến: ${new Date(admin.season.endsAt).toLocaleString('vi-VN')}`
+                        : 'Đang tải trạng thái mùa giải...'}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <label className="flex items-center gap-2 text-xs font-semibold text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={seasonEnabled}
+                        onChange={(e) => setSeasonEnabled(e.target.checked)}
+                      />
+                      Bật hệ thống mùa giải
+                    </label>
+                    <label className="flex items-center gap-2 text-xs font-semibold text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={seasonAutoReset}
+                        onChange={(e) => setSeasonAutoReset(e.target.checked)}
+                      />
+                      Tự động reset khi hết hạn
+                    </label>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <label className="space-y-1 text-xs text-slate-400">
+                    <span>Tên mùa giải</span>
+                    <input
+                      type="text"
+                      value={seasonName}
+                      onChange={(e) => setSeasonName(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg bg-[#0B0D14] border border-slate-700 text-white text-sm outline-none"
+                    />
+                  </label>
+                  <label className="space-y-1 text-xs text-slate-400">
+                    <span>Thời lượng (ngày)</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={365}
+                      value={seasonDurationDays}
+                      onChange={(e) => setSeasonDurationDays(Number(e.target.value))}
+                      className="w-full px-3 py-2 rounded-lg bg-[#0B0D14] border border-slate-700 text-white text-sm outline-none"
+                    />
+                  </label>
+                  <label className="space-y-1 text-xs text-slate-400">
+                    <span>Tỷ lệ giữ điểm RP (%)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={seasonSoftRatio}
+                      onChange={(e) => setSeasonSoftRatio(Number(e.target.value))}
+                      className="w-full px-3 py-2 rounded-lg bg-[#0B0D14] border border-slate-700 text-white text-sm outline-none"
+                    />
+                  </label>
+                  <label className="space-y-1 text-xs text-slate-400">
+                    <span>Điểm gốc sau reset</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={seasonBasePoints}
+                      onChange={(e) => setSeasonBasePoints(Number(e.target.value))}
+                      className="w-full px-3 py-2 rounded-lg bg-[#0B0D14] border border-slate-700 text-white text-sm outline-none"
+                    />
+                  </label>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="text-xs font-bold uppercase tracking-wider text-slate-300">
+                    Phần thưởng theo bậc Rank
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                    {seasonRewards.map((tier, idx) => (
+                      <div
+                        key={tier.rankId}
+                        className="flex flex-wrap items-center gap-2 p-2.5 rounded-lg bg-[#0B0D14] border border-slate-800 text-xs"
+                      >
+                        <span className="font-bold text-amber-300 min-w-[92px]">{tier.label}</span>
+                        <span className="text-slate-500 font-mono-num">≥{tier.minPoints} RP</span>
+                        <label className="flex items-center gap-1 text-slate-300 ml-auto">
+                          Xu
+                          <input
+                            type="number"
+                            min={0}
+                            value={tier.coins}
+                            onChange={(e) =>
+                              setSeasonRewards((prev) =>
+                                prev.map((r, i) => (i === idx ? { ...r, coins: Math.max(0, Number(e.target.value) || 0) } : r))
+                              )
+                            }
+                            className="w-20 px-2 py-1 rounded bg-[#141824] border border-slate-700 text-white font-mono-num"
+                          />
+                        </label>
+                        <label className="flex items-center gap-1 text-slate-300">
+                          Vé
+                          <input
+                            type="number"
+                            min={0}
+                            value={tier.skinTickets}
+                            onChange={(e) =>
+                              setSeasonRewards((prev) =>
+                                prev.map((r, i) => (i === idx ? { ...r, skinTickets: Math.max(0, Number(e.target.value) || 0) } : r))
+                              )
+                            }
+                            className="w-14 px-2 py-1 rounded bg-[#141824] border border-slate-700 text-white font-mono-num"
+                          />
+                        </label>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 pt-2">
+                  <button
+                    type="button"
+                    disabled={seasonBusy}
+                    onClick={handleSaveSeason}
+                    className="px-4 py-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold text-sm flex items-center gap-2"
+                  >
+                    <Save className="w-4 h-4" />
+                    Lưu cấu hình mùa giải
+                  </button>
+                  {!confirmSeasonReset ? (
+                    <button
+                      type="button"
+                      disabled={seasonBusy}
+                      onClick={() => setConfirmSeasonReset(true)}
+                      className="px-4 py-2.5 rounded-lg bg-rose-600/25 hover:bg-rose-600/40 border border-rose-500/50 text-rose-200 font-bold text-sm flex items-center gap-2"
+                    >
+                      <RotateCcw className="w-4 h-4" />
+                      Kết thúc &amp; Reset Mùa Ngay
+                    </button>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={seasonBusy}
+                        onClick={handleManualResetSeason}
+                        className="px-4 py-2.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-sm"
+                      >
+                        Xác nhận Reset &amp; Trao Thưởng
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmSeasonReset(false)}
+                        className="px-3 py-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm"
+                      >
+                        Hủy
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-800 bg-[#141824] p-4 space-y-3">
+                <div className="text-sm font-bold text-white flex items-center gap-2">
+                  <History className="w-4 h-4 text-sky-400" />
+                  Lịch sử mùa giải
+                </div>
+                {!admin?.season?.history?.length ? (
+                  <div className="text-xs text-slate-400">Chưa có mùa giải nào kết thúc.</div>
+                ) : (
+                  <div className="space-y-2 max-h-[260px] overflow-y-auto">
+                    {admin.season.history.map((h) => (
+                      <div
+                        key={h.seasonNumber}
+                        className="p-3 rounded-lg bg-[#0B0D14] border border-slate-800 text-xs flex flex-wrap items-center justify-between gap-2"
+                      >
+                        <div>
+                          <div className="font-bold text-white">
+                            {h.name} (#{h.seasonNumber})
+                          </div>
+                          <div className="text-slate-400">
+                            {new Date(h.endedAt).toLocaleString('vi-VN')} · {h.totalPlayersRewarded} người nhận thưởng
+                          </div>
+                        </div>
+                        {h.topPlayers.length > 0 && (
+                          <div className="text-amber-300 font-semibold">
+                            Top 1: {h.topPlayers[0].username} ({h.topPlayers[0].rankPoints} RP)
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : null}
         </div>
       </div>
     </div>

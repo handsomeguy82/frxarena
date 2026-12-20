@@ -27,7 +27,7 @@ import {
 import { CHARACTERS, getCharacterById } from '../game/characters';
 import { MAPS } from '../game/maps';
 import { RAID_BALANCE, RAID_BOSS_DEF } from '../game/raidBoss';
-import { ACCESSORIES } from '../game/shopData';
+import { ACCESSORIES, DEFAULT_ACCESSORY_SLOTS, sanitizeAccessorySlots } from '../game/shopData';
 import { formatSkinBuffSummary, getSkinById } from '../game/skins';
 import { WEATHER_CATALOG } from '../game/weather';
 import { soundEngine } from '../game/audio';
@@ -55,8 +55,11 @@ interface OnlineLobbyProps {
   characterLevels: Record<string, number>;
   unlockedAccessories: string[];
   accessoryLevels: Record<string, number>;
+  accessorySlots?: number;
   equippedP1: string[];
   equippedSkins: Record<string, string>;
+  equippedVictoryEffect?: string | null;
+  rankPoints?: number;
   settings: GameSettings;
   bossAttemptsLeft?: number;
   bossAttemptsLimit?: number;
@@ -87,8 +90,11 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
   characterLevels,
   unlockedAccessories,
   accessoryLevels,
+  accessorySlots: accessorySlotsProp = DEFAULT_ACCESSORY_SLOTS,
   equippedP1,
   equippedSkins,
+  equippedVictoryEffect = null,
+  rankPoints = 100,
   settings,
   bossAttemptsLeft = 3,
   bossAttemptsLimit = 3,
@@ -113,6 +119,10 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
   const [roomName, setRoomName] = useState<string>('');
   const [visibility, setVisibility] = useState<RoomVisibility>('public');
   const [createVariant, setCreateVariant] = useState<OnlineRoomRules['variant']>('standard');
+  const [createQueueMode, setCreateQueueMode] = useState<'unranked' | 'ranked'>('unranked');
+  const [mmQueueMode, setMmQueueMode] = useState<'unranked' | 'ranked'>('unranked');
+  const [seasonState, setSeasonState] = useState(() => socialClient.getState().season ?? null);
+  const [isAuthed, setIsAuthed] = useState(() => Boolean(socialClient.getState().user));
   const [teamSize, setTeamSize] = useState<OnlineTeamSize>(1);
   const [maxPlayers, setMaxPlayers] = useState<number>(8);
   const [autoRotateWinner, setAutoRotateWinner] = useState<boolean>(true);
@@ -140,8 +150,9 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
         : existing.room.members.find((m) => m.id === existing.memberId) ||
           (existing.role === 'host' ? existing.room.host : existing.room.guest)
       : null;
-    return meExisting ? meExisting.accessories : equippedP1;
+    return (meExisting ? meExisting.accessories : equippedP1).slice(0, sanitizeAccessorySlots(accessorySlotsProp));
   });
+  const maxAccSlots = sanitizeAccessorySlots(accessorySlotsProp);
 
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ type: 'error' | 'info' | 'warn'; text: string } | null>(null);
@@ -155,6 +166,8 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
     onlineClient.ensureConnected();
     const unsubState = onlineClient.subscribeState(setConn);
     const unsubSocial = socialClient.subscribe((snap) => {
+      setIsAuthed(Boolean(snap.user));
+      setSeasonState(snap.season ?? null);
       if (snap.user?.username && !manualNameEditedRef.current && !onlineClient.getState().room) {
         setPlayerName(snap.user.username);
       }
@@ -261,10 +274,12 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
       characterId: selectedCharId,
       characterLevel: Math.max(1, characterLevels[selectedCharId] || 1),
       skinId: equippedSkins?.[selectedCharId] || null,
+      victoryEffectId: equippedVictoryEffect,
       accessories: selectedAccessories,
       accessoryLevels,
       rules: {
         variant: createVariant,
+        queueMode: createVariant === 'raid_boss' ? 'unranked' : createQueueMode,
         teamSize: effectiveTeamSize,
         mapId: MAPS[0].id,
         roundTime: createVariant === 'raid_boss' ? 0 : 90,
@@ -297,6 +312,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
       characterId: selectedCharId,
       characterLevel: Math.max(1, characterLevels[selectedCharId] || 1),
       skinId: equippedSkins?.[selectedCharId] || null,
+      victoryEffectId: equippedVictoryEffect,
       accessories: selectedAccessories,
       accessoryLevels,
     });
@@ -314,6 +330,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
       characterId: charId,
       characterLevel: Math.max(1, characterLevels[charId] || 1),
       skinId: equippedSkins?.[charId] || null,
+      victoryEffectId: equippedVictoryEffect,
     });
   };
 
@@ -322,8 +339,8 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
     soundEngine.playSfx('click');
     const next = selectedAccessories.includes(accId)
       ? selectedAccessories.filter((id) => id !== accId)
-      : selectedAccessories.length >= 2
-        ? [selectedAccessories[1], accId]
+      : selectedAccessories.length >= maxAccSlots
+        ? [...selectedAccessories.slice(selectedAccessories.length - maxAccSlots + 1), accId]
         : [...selectedAccessories, accId];
     setSelectedAccessories(next);
     onlineClient.updateSelection({ accessories: next, accessoryLevels });
@@ -440,6 +457,94 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
           </div>
         </div>
 
+        {/* Ranked / Unranked Matchmaking Queue */}
+        <div className="bg-[#141824] border border-amber-500/35 rounded-xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+          <div className="space-y-1.5 min-w-[240px]">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="font-display text-xl font-bold uppercase text-white">
+                Ghép Trận Tự Động (1v1)
+              </span>
+              {seasonState && (
+                <span className="px-2 py-0.5 rounded bg-indigo-500/20 border border-indigo-400/40 text-indigo-200 text-[10px] font-bold">
+                  {seasonState.name}
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-400">
+              {mmQueueMode === 'ranked'
+                ? `Đấu Ranked: Tự động ghép đối thủ cùng rank (${rankPoints} RP). Thắng +RP, thua -RP.`
+                : 'Đấu Unranked: Ghép nhanh với mọi người chơi, không cộng/trừ điểm RP.'}
+            </p>
+            {mmQueueMode === 'ranked' && !isAuthed && (
+              <p className="text-[11px] text-amber-300 font-semibold">
+                Cần đăng nhập tài khoản để tham gia Ranked.
+              </p>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex rounded-lg bg-[#0B0D14] border border-slate-700 p-1">
+              <button
+                type="button"
+                disabled={conn.matchmaking.searching}
+                onClick={() => setMmQueueMode('unranked')}
+                className={`px-3 py-1.5 rounded text-xs font-bold ${
+                  mmQueueMode === 'unranked'
+                    ? 'bg-sky-600/30 text-sky-200 border border-sky-400/50'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Unranked
+              </button>
+              <button
+                type="button"
+                disabled={conn.matchmaking.searching}
+                onClick={() => setMmQueueMode('ranked')}
+                className={`px-3 py-1.5 rounded text-xs font-bold ${
+                  mmQueueMode === 'ranked'
+                    ? 'bg-amber-600/30 text-amber-200 border border-amber-400/50'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Ranked
+              </button>
+            </div>
+            {conn.matchmaking.searching ? (
+              <button
+                type="button"
+                onClick={() => onlineClient.leaveMatchmaking()}
+                className="px-4 py-2 rounded-lg bg-rose-600/80 hover:bg-rose-500 text-white text-xs font-bold uppercase animate-pulse"
+              >
+                Đang tìm ({conn.matchmaking.waitingCount}) · Hủy
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={!conn.connected || (mmQueueMode === 'ranked' && !isAuthed)}
+                onClick={async () => {
+                  soundEngine.playSfx('click');
+                  setNotice(null);
+                  const res = await onlineClient.joinMatchmaking({
+                    queueMode: mmQueueMode,
+                    name: playerName.trim() || socialClient.getState().user?.username || 'Chiến Binh',
+                    characterId: selectedCharId,
+                    characterLevel: Math.max(1, characterLevels[selectedCharId] || 1),
+                    skinId: equippedSkins?.[selectedCharId] || null,
+                    victoryEffectId: equippedVictoryEffect,
+                    accessories: selectedAccessories,
+                    accessoryLevels,
+                  });
+                  if (!res.ok) {
+                    setNotice({ type: 'error', text: res.error || 'Không thể tìm trận.' });
+                  }
+                }}
+                className="px-5 py-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-45 text-slate-950 font-display text-lg font-extrabold uppercase"
+              >
+                Tìm trận ngay
+              </button>
+            )}
+          </div>
+        </div>
+
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6">
           {/* Left: Create Room with Public/Private & Max Players */}
           <div className="lg:col-span-5 bg-[#141824] border border-slate-800 rounded-xl p-4 sm:p-5 flex flex-col justify-between gap-4 sm:gap-5">
@@ -549,6 +654,39 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                   ))}
                 </div>
               </div>
+
+              {createVariant === 'standard' && (
+                <div className="space-y-1.5">
+                  <label className="text-xs uppercase font-bold tracking-wider text-slate-400 block">
+                    Chế độ xếp hạng
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setCreateQueueMode('unranked')}
+                      className={`py-2 px-2 rounded-lg border text-xs font-bold ${
+                        createQueueMode === 'unranked'
+                          ? 'bg-sky-600/25 border-sky-400 text-sky-200'
+                          : 'bg-[#0B0D14] border-slate-800 text-slate-400'
+                      }`}
+                    >
+                      Unranked (Giải trí)
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!isAuthed}
+                      onClick={() => setCreateQueueMode('ranked')}
+                      className={`py-2 px-2 rounded-lg border text-xs font-bold disabled:opacity-40 ${
+                        createQueueMode === 'ranked'
+                          ? 'bg-amber-600/25 border-amber-400 text-amber-200'
+                          : 'bg-[#0B0D14] border-slate-800 text-slate-400'
+                      }`}
+                    >
+                      Ranked (+ / - RP)
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {createVariant === 'standard' && (
                 <div className="space-y-1.5">
@@ -705,6 +843,15 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                             <span className="font-bold text-sm text-white truncate">{r.roomName}</span>
                             <span className="font-mono-num text-[11px] px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-500/30 text-sky-300 font-bold">
                               {r.teamSize || 1}v{r.teamSize || 1}
+                            </span>
+                            <span
+                              className={`text-[10px] font-bold px-1.5 py-0.5 rounded border uppercase ${
+                                r.queueMode === 'ranked'
+                                  ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
+                                  : 'bg-slate-800/80 border-slate-700 text-slate-300'
+                              }`}
+                            >
+                              {r.queueMode === 'ranked' ? 'Ranked' : 'Unranked'}
                             </span>
                             <span className="font-mono-num text-[11px] px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 font-bold">
                               #{r.code}
@@ -1810,7 +1957,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
           {unlockedAccessories.length > 0 && (
             <div className="space-y-2 pt-2 border-t border-slate-800">
               <div className="text-xs font-semibold text-slate-400">
-                Trang bị phụ kiện (Tối đa 2)
+                Trang bị phụ kiện ({selectedAccessories.length}/{maxAccSlots} slot)
               </div>
               <div className="flex flex-wrap gap-2">
                 {ACCESSORIES.filter((a) => unlockedAccessories.includes(a.id)).map((acc) => {
@@ -1896,6 +2043,30 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                 })}
               </div>
             </div>
+
+            {room.rules.variant === 'standard' && (
+              <div>
+                <div className="text-slate-400 mb-1.5 font-semibold">Xếp hạng</div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {(['unranked', 'ranked'] as const).map((qm) => (
+                    <button
+                      key={qm}
+                      disabled={!isHost}
+                      onClick={() => updateRule({ queueMode: qm })}
+                      className={`py-2 px-2.5 rounded-lg border font-semibold ${
+                        (room.rules.queueMode || 'unranked') === qm
+                          ? qm === 'ranked'
+                            ? 'bg-amber-600/25 border-amber-400 text-amber-200'
+                            : 'bg-sky-600/25 border-sky-400 text-sky-200'
+                          : 'bg-[#0F131F] border-slate-800 text-slate-400'
+                      } disabled:opacity-45 disabled:cursor-default`}
+                    >
+                      {qm === 'ranked' ? 'Ranked (±RP)' : 'Unranked'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div>
               <div className="flex items-center justify-between mb-1.5">

@@ -1,5 +1,5 @@
 import { Component, ErrorInfo, ReactNode, useEffect, useRef, useState } from 'react';
-import { BellRing, MessageSquare, X } from 'lucide-react';
+import { Award, BellRing, MessageSquare, X } from 'lucide-react';
 import { MainMenu, ScreenName } from './components/MainMenu';
 import { PlaySetup } from './components/PlaySetup';
 import { CharacterGallery } from './components/CharacterGallery';
@@ -17,6 +17,7 @@ import { AdminModal } from './components/AdminModal';
 import { LeaderboardScreen } from './components/LeaderboardScreen';
 import { PlayerProfileModal } from './components/PlayerProfileModal';
 import { LoadingScreen } from './components/LoadingScreen';
+import { ButtonFxLayer } from './components/ButtonFxLayer';
 import { isGameAssetsPreloaded } from './game/preloader';
 import { CHARACTERS } from './game/characters';
 import { getAuthToken } from './game/authToken';
@@ -36,6 +37,16 @@ import { BOSS_DAILY_LIMIT, canFightBossToday, consumeBossAttempt, getBossAttempt
 import { RANK_BALANCE, TITLES_CATALOG, getBossWinRankPoints, getBotWinRankPoints } from './game/ranks';
 import { sanitizeEquippedSkins, sanitizeOwnedSkins, sanitizeShowcaseSkins } from './game/skins';
 import {
+  evaluateCollectionAchievements,
+  evaluateOnlineAchievements,
+} from './game/achievementEvaluator';
+import { trimClipToNearKo } from './game/comboHighlight';
+import {
+  getCosmeticById,
+  sanitizeEquippedCosmetic,
+  sanitizeOwnedCosmetics,
+} from './game/cosmetics';
+import {
   applyDailyWheelReward,
   canSpinDailyWheel,
   WheelSegmentDef,
@@ -43,7 +54,9 @@ import {
 import {
   ACCESSORIES,
   ACHIEVEMENTS,
+  DEFAULT_ACCESSORY_SLOTS,
   EMPTY_CHARACTER_UPGRADE_PROGRESS,
+  getAccessorySlotUpgradeCost,
   getAccessoryUpgradeCost,
   getCharacterUpgradeCost,
   getExpertWinsForChar,
@@ -51,8 +64,10 @@ import {
   hasAffordableCharacter,
   isCharacterUpgradeMissionComplete,
   MAX_ACCESSORY_LEVEL,
+  MAX_ACCESSORY_SLOTS,
   MAX_CHARACTER_LEVEL,
   REQUIRED_EXPERT_WINS_TO_UNLOCK,
+  sanitizeAccessorySlots,
 } from './game/shopData';
 import {
   applyMatchToMissions,
@@ -170,18 +185,43 @@ function cloudProfileToSaveData(
     ])
   );
 
+  const accessorySlots = sanitizeAccessorySlots(cp.accessorySlots);
+  const ownedCosmetics = sanitizeOwnedCosmetics(cp.ownedCosmetics);
+
   return {
     coins: Math.max(0, Math.floor(Number(cp.coins ?? 0))),
     unlockedCharacters,
     characterLevels,
     unlockedAccessories,
     accessoryLevels,
+    accessorySlots,
     equippedP1Accessories: (cp.equippedP1Accessories || [])
       .filter((id) => unlockedAccessories.includes(id))
-      .slice(0, 2),
+      .slice(0, accessorySlots),
     equippedP2Accessories: (cp.equippedP2Accessories || [])
       .filter((id) => unlockedAccessories.includes(id))
-      .slice(0, 2),
+      .slice(0, accessorySlots),
+    ownedCosmetics,
+    equippedProfileFrame: sanitizeEquippedCosmetic(
+      cp.equippedProfileFrame,
+      ownedCosmetics,
+      'profile_frame'
+    ),
+    equippedNameplate: sanitizeEquippedCosmetic(
+      cp.equippedNameplate,
+      ownedCosmetics,
+      'nameplate'
+    ),
+    equippedVictoryEffect: sanitizeEquippedCosmetic(
+      cp.equippedVictoryEffect,
+      ownedCosmetics,
+      'victory_effect'
+    ),
+    equippedModelSwap: sanitizeEquippedCosmetic(
+      cp.equippedModelSwap,
+      ownedCosmetics,
+      'model_swap'
+    ),
     favoriteCharacters: Array.isArray(cp.favoriteCharacters)
       ? cp.favoriteCharacters.filter((id) => unlockedCharacters.includes(id)).slice(-1)
       : [],
@@ -199,6 +239,10 @@ function cloudProfileToSaveData(
       expertWinsByChar: { ...(cp.stats?.expertWinsByChar || {}) },
       expertWins: Math.max(0, Number(cp.stats?.expertWins ?? 0)),
       bossExpertWins: Math.max(0, Number(cp.stats?.bossExpertWins ?? 0)),
+      onlineMatchesPlayed: Math.max(0, Number(cp.stats?.onlineMatchesPlayed ?? 0)),
+      onlineWins: Math.max(0, Number(cp.stats?.onlineWins ?? 0)),
+      onlineWinStreak: Math.max(0, Number(cp.stats?.onlineWinStreak ?? 0)),
+      onlineBestWinStreak: Math.max(0, Number(cp.stats?.onlineBestWinStreak ?? 0)),
       characterUpgradeProgress: { ...(cp.stats?.characterUpgradeProgress || {}) },
     },
     missions: syncMissionPeriods(cp.missions),
@@ -256,7 +300,7 @@ export default function App() {
   const [showHighlightModal, setShowHighlightModal] = useState(false);
   const [showDailyWheel, setShowDailyWheel] = useState(false);
   const [showAdminModal, setShowAdminModal] = useState(false);
-  const [adminInitialTab, setAdminInitialTab] = useState<'codes' | 'users' | 'broadcast'>('codes');
+  const [adminInitialTab, setAdminInitialTab] = useState<'overview' | 'codes' | 'users' | 'broadcast'>('overview');
   const [profileTarget, setProfileTarget] = useState<{ userId?: string; username?: string } | null>(
     null
   );
@@ -266,6 +310,12 @@ export default function App() {
     () => socialClient.getState().events.x2CoinBoost
   );
   const [assetsReady, setAssetsReady] = useState<boolean>(() => isGameAssetsPreloaded());
+  const [achToasts, setAchToasts] = useState<
+    Array<{ key: string; id: string; title: string; rewardCoins: number; rewardTickets: number; exiting: boolean }>
+  >([]);
+  const prevAchSetRef = useRef<Set<string> | null>(null);
+  const prevAchUserIdRef = useRef<string | null>(socialClient.getState().user?.id ?? null);
+  const achToastTimersRef = useRef<number[]>([]);
   const saveDataRef = useRef<SaveData>(saveData);
   saveDataRef.current = saveData;
   const wasLoggedInRef = useRef<boolean>(Boolean(getAuthToken()));
@@ -276,6 +326,64 @@ export default function App() {
   const lastCloudSeqRef = useRef<number>(0);
   // Bản server gửi về trong lúc đang đẩy dữ liệu: giữ lại, áp dụng khi hàng đợi đẩy đã xong.
   const pendingCloudRef = useRef<CloudProfileSyncData | null>(null);
+
+  // Corner achievement unlock banner: display for 5s then smoothly fade out
+  useEffect(() => {
+    const curUserId = socialSnap.user?.id ?? null;
+    const unlocked = Array.isArray(saveData.stats.unlockedAchievements)
+      ? saveData.stats.unlockedAchievements
+      : [];
+
+    if (prevAchSetRef.current === null || prevAchUserIdRef.current !== curUserId) {
+      prevAchUserIdRef.current = curUserId;
+      prevAchSetRef.current = new Set(unlocked);
+      return;
+    }
+
+    const prevSet = prevAchSetRef.current;
+    const newlyUnlocked = unlocked.filter((id) => !prevSet.has(id));
+    unlocked.forEach((id) => prevSet.add(id));
+
+    if (newlyUnlocked.length === 0) return;
+
+    const added = newlyUnlocked
+      .map((id) => {
+        const def = ACHIEVEMENTS.find((a) => a.id === id);
+        if (!def) return null;
+        return {
+          key: `${id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          id,
+          title: def.title,
+          rewardCoins: def.exclusiveReward ? 0 : Math.max(0, def.reward || 0),
+          rewardTickets: def.exclusiveReward ? 0 : Math.max(0, def.ticketReward || 0),
+          exiting: false,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+
+    if (added.length === 0) return;
+    soundEngine.playSfx('buy');
+    setAchToasts((prev) => [...prev.slice(-3), ...added]);
+
+    for (const item of added) {
+      const fadeTimer = window.setTimeout(() => {
+        setAchToasts((prev) =>
+          prev.map((t) => (t.key === item.key ? { ...t, exiting: true } : t))
+        );
+      }, 5000);
+      const removeTimer = window.setTimeout(() => {
+        setAchToasts((prev) => prev.filter((t) => t.key !== item.key));
+      }, 5620);
+      achToastTimersRef.current.push(fadeTimer, removeTimer);
+    }
+  }, [saveData.stats.unlockedAchievements, socialSnap.user?.id]);
+
+  useEffect(() => {
+    return () => {
+      achToastTimersRef.current.forEach((tid) => window.clearTimeout(tid));
+      achToastTimersRef.current = [];
+    };
+  }, []);
 
   const applyCloudProfile = (cp: CloudProfileSyncData) => {
     const synced = cloudProfileToSaveData(cp, saveDataRef.current.settings);
@@ -554,8 +662,14 @@ export default function App() {
         characterLevels: next.characterLevels,
         unlockedAccessories: next.unlockedAccessories,
         accessoryLevels: next.accessoryLevels,
+        accessorySlots: sanitizeAccessorySlots(next.accessorySlots),
         equippedP1Accessories: next.equippedP1Accessories,
         equippedP2Accessories: next.equippedP2Accessories,
+        ownedCosmetics: sanitizeOwnedCosmetics(next.ownedCosmetics),
+        equippedProfileFrame: next.equippedProfileFrame ?? null,
+        equippedNameplate: next.equippedNameplate ?? null,
+        equippedVictoryEffect: next.equippedVictoryEffect ?? null,
+        equippedModelSwap: next.equippedModelSwap ?? null,
         favoriteCharacters: (next.favoriteCharacters || []).slice(-1),
         showcaseSkins: next.showcaseSkins || [],
         equippedSkins: next.equippedSkins,
@@ -741,16 +855,84 @@ export default function App() {
     commitSave(
       (prev) => {
         const key = player === 0 ? 'equippedP1Accessories' : 'equippedP2Accessories';
+        const maxSlots = sanitizeAccessorySlots(prev.accessorySlots);
         const current = prev[key];
         let next: string[];
         if (current.includes(accId)) {
           next = current.filter((id) => id !== accId);
-        } else if (current.length >= 2) {
-          next = [current[1], accId];
+        } else if (current.length >= maxSlots) {
+          next = [...current.slice(1), accId];
         } else {
           next = [...current, accId];
         }
         return { ...prev, [key]: next };
+      },
+      { includeCoins: false }
+    );
+  };
+
+  const handleUpgradeAccessorySlots = () => {
+    commitSave((prev) => {
+      const curSlots = sanitizeAccessorySlots(prev.accessorySlots);
+      const cost = getAccessorySlotUpgradeCost(curSlots);
+      if (cost === null || curSlots >= MAX_ACCESSORY_SLOTS || prev.coins < cost) return prev;
+      return {
+        ...prev,
+        coins: prev.coins - cost,
+        accessorySlots: curSlots + 1,
+      };
+    });
+  };
+
+  const handleBuyCosmetic = (cosmeticId: string) => {
+    const def = getCosmeticById(cosmeticId);
+    if (!def || def.exclusive) return;
+    commitSave((prev) => {
+      const owned = sanitizeOwnedCosmetics(prev.ownedCosmetics);
+      if (owned.includes(def.id) || prev.coins < def.price) return prev;
+      const nextOwned = [...owned, def.id];
+      const evalRes = evaluateCollectionAchievements(
+        prev.ownedSkins,
+        nextOwned,
+        prev.stats.unlockedAchievements
+      );
+      const isLoggedIn = Boolean(socialClient.getState().user);
+      const nextOwnedWithRewards = Array.from(
+        new Set([...nextOwned, ...evalRes.cosmeticRewards])
+      );
+      const nextTitles = Array.from(
+        new Set([...(prev.unlockedTitles || ['title_rookie']), ...evalRes.titleRewards])
+      );
+      const nextAch = Array.from(
+        new Set([...prev.stats.unlockedAchievements, ...evalRes.newlyUnlocked])
+      );
+      return {
+        ...prev,
+        coins: prev.coins - def.price + (isLoggedIn ? 0 : evalRes.coinsReward),
+        skinTickets: isLoggedIn
+          ? prev.skinTickets
+          : Math.min(999, (prev.skinTickets || 0) + evalRes.ticketsReward),
+        ownedCosmetics: nextOwnedWithRewards,
+        unlockedTitles: nextTitles,
+        stats: {
+          ...prev.stats,
+          totalCoinsEarned:
+            prev.stats.totalCoinsEarned + (isLoggedIn ? 0 : evalRes.coinsReward),
+          unlockedAchievements: nextAch,
+        },
+      };
+    });
+  };
+
+  const handleEquipCosmetic = (cosmeticId: string | null, category: 'profile_frame' | 'nameplate' | 'victory_effect' | 'model_swap') => {
+    commitSave(
+      (prev) => {
+        const owned = sanitizeOwnedCosmetics(prev.ownedCosmetics);
+        const resolved = cosmeticId ? sanitizeEquippedCosmetic(cosmeticId, owned, category) : null;
+        if (category === 'profile_frame') return { ...prev, equippedProfileFrame: resolved };
+        if (category === 'nameplate') return { ...prev, equippedNameplate: resolved };
+        if (category === 'victory_effect') return { ...prev, equippedVictoryEffect: resolved };
+        return { ...prev, equippedModelSwap: resolved };
       },
       { includeCoins: false }
     );
@@ -786,9 +968,16 @@ export default function App() {
       Boolean(socialClient.getState().user) &&
       (config.mode === 'vs_bot' || config.mode === 'boss');
 
+    const curSave = saveDataRef.current;
+    const enrichedConfig: MatchConfig = {
+      ...config,
+      p1ModelSwap: config.p1ModelSwap ?? curSave.equippedModelSwap ?? null,
+      p1VictoryEffect: config.p1VictoryEffect ?? curSave.equippedVictoryEffect ?? null,
+    };
+
     if (!shouldVerifyWithServer) {
       setOnlineNames(undefined);
-      setActiveMatchConfig(config);
+      setActiveMatchConfig(enrichedConfig);
       setMatchInstanceKey((k) => k + 1);
       setScreen('battle');
       return;
@@ -808,7 +997,7 @@ export default function App() {
         // Fallback smoothly without blocking match launch
       }
       setOnlineNames(undefined);
-      setActiveMatchConfig({ ...config, matchToken });
+      setActiveMatchConfig({ ...enrichedConfig, matchToken });
       setMatchInstanceKey((k) => k + 1);
       setScreen('battle');
     })();
@@ -832,6 +1021,8 @@ export default function App() {
     const isServerValidatedMatch = isVerifiedSolo || isVerifiedOnline;
 
     const bestClip = result.highlights && result.highlights.length > 0 ? result.highlights[0] : null;
+    const nearKoClip =
+      result.koHighlight ?? (bestClip ? trimClipToNearKo(bestClip) : null);
     const verifiedSubmissionPromise =
       isVerifiedSolo && result.matchToken
         ? socialClient
@@ -839,6 +1030,7 @@ export default function App() {
               matchToken: result.matchToken,
               mode: result.mode,
               botDifficulty: result.botDifficulty,
+              totalRounds: result.totalRounds,
               p1CharId: result.p1CharId,
               p2CharId: result.p2CharId,
               won: result.winner === 'p1',
@@ -852,15 +1044,15 @@ export default function App() {
               coinsEarned: result.coinsEarned,
             })
             .then((res) => {
-              if (res.ok && res.matchId && bestClip) {
-                void socialClient.uploadMatchComboClip(res.matchId, bestClip);
+              if (res.ok && res.matchId && nearKoClip) {
+                void socialClient.uploadMatchComboClip(res.matchId, nearKoClip);
               }
               return res;
             })
         : null;
 
-    if (!isVerifiedSolo && isVerifiedOnline && result.matchId && bestClip) {
-      void socialClient.uploadMatchComboClip(result.matchId, bestClip);
+    if (!isVerifiedSolo && isVerifiedOnline && result.matchId && nearKoClip) {
+      void socialClient.uploadMatchComboClip(result.matchId, nearKoClip);
     }
 
     const { next: savedNext } = commitSave(
@@ -928,7 +1120,7 @@ export default function App() {
           // Boss solo: RP tăng theo độ khó (Easy → Expert), thêm thưởng nếu không mất máu
           localRankDelta = getBossWinRankPoints(result.botDifficulty, Boolean(result.bossNoHpLost));
         } else if (result.mode === 'vs_bot' && result.winner === 'p1' && result.botDifficulty !== 'easy') {
-          localRankDelta = getBotWinRankPoints(result.botDifficulty);
+          localRankDelta = getBotWinRankPoints(result.botDifficulty, result.totalRounds);
         }
 
         const nextCharMatchStats = { ...(prev.charMatchStats || {}) };
@@ -958,6 +1150,36 @@ export default function App() {
               ].slice(0, 20)
             : prev.recentMatches || [];
 
+        const isOnlineOrRaidMatch =
+          result.mode === 'online_host' || result.mode === 'online_guest' || isRaidCoop;
+        const nextOnlineMatches =
+          (prev.stats.onlineMatchesPlayed || 0) + (isOnlineOrRaidMatch ? 1 : 0);
+        const nextOnlineWins =
+          (prev.stats.onlineWins || 0) + (isOnlineOrRaidMatch && result.winner === 'p1' ? 1 : 0);
+        const nextOnlineStreak = isOnlineOrRaidMatch
+          ? result.winner === 'p1'
+            ? (prev.stats.onlineWinStreak || 0) + 1
+            : 0
+          : prev.stats.onlineWinStreak || 0;
+        const nextOnlineBestStreak = Math.max(
+          prev.stats.onlineBestWinStreak || 0,
+          nextOnlineStreak
+        );
+
+        const localOnlineEval =
+          isOnlineOrRaidMatch && !isServerValidatedMatch
+            ? evaluateOnlineAchievements(
+                {
+                  onlineMatchesPlayed: nextOnlineMatches,
+                  onlineWins: nextOnlineWins,
+                  onlineWinStreak: nextOnlineStreak,
+                  onlineBestWinStreak: nextOnlineBestStreak,
+                },
+                nextAch
+              )
+            : { newlyUnlocked: [], coinsReward: 0, ticketsReward: 0, titleRewards: [], cosmeticRewards: [] };
+        const mergedAchFinal = Array.from(new Set([...nextAch, ...localOnlineEval.newlyUnlocked]));
+
         const achievementTickets = result.unlockedAchievements.reduce(
           (sum, achId) => sum + (ACHIEVEMENTS.find((a) => a.id === achId)?.ticketReward || 0),
           0
@@ -966,8 +1188,11 @@ export default function App() {
 
         return {
           ...prev,
-          coins: prev.coins + result.coinsEarned,
-          skinTickets: Math.min(999, (prev.skinTickets || 0) + achievementTickets + matchTickets),
+          coins: prev.coins + result.coinsEarned + localOnlineEval.coinsReward,
+          skinTickets: Math.min(
+            999,
+            (prev.skinTickets || 0) + achievementTickets + matchTickets + localOnlineEval.ticketsReward
+          ),
           unlockedTitles: Array.from(nextTitles),
           rankPoints: Math.max(
             RANK_BALANCE.MIN_POINTS,
@@ -985,11 +1210,16 @@ export default function App() {
               : prev.stats.highestCombo,
             totalDamageDealt: prev.stats.totalDamageDealt + result.p1Stats.damageDealt,
             totalCrits: prev.stats.totalCrits + (countBotProgress ? result.p1Stats.critsLanded : 0),
-            totalCoinsEarned: prev.stats.totalCoinsEarned + result.coinsEarned,
-            unlockedAchievements: nextAch,
+            totalCoinsEarned:
+              prev.stats.totalCoinsEarned + result.coinsEarned + localOnlineEval.coinsReward,
+            unlockedAchievements: mergedAchFinal,
             expertWinsByChar: nextExpertWins,
             expertWins: nextTotalExpertWins,
             bossExpertWins: nextBossExpertWins,
+            onlineMatchesPlayed: nextOnlineMatches,
+            onlineWins: nextOnlineWins,
+            onlineWinStreak: nextOnlineStreak,
+            onlineBestWinStreak: nextOnlineBestStreak,
             characterUpgradeProgress: nextUpgradeProgress,
           },
           missions: applyMatchToMissions(prev.missions, result),
@@ -1335,8 +1565,11 @@ export default function App() {
           characterLevels={saveData.characterLevels}
           unlockedAccessories={saveData.unlockedAccessories}
           accessoryLevels={saveData.accessoryLevels}
+          accessorySlots={sanitizeAccessorySlots(saveData.accessorySlots ?? DEFAULT_ACCESSORY_SLOTS)}
           equippedP1={saveData.equippedP1Accessories}
           equippedSkins={saveData.equippedSkins || {}}
+          equippedVictoryEffect={saveData.equippedVictoryEffect ?? null}
+          rankPoints={saveData.rankPoints}
           settings={saveData.settings}
           bossAttemptsLeft={getBossAttemptsLeft(saveData.bossDaily)}
           bossAttemptsLimit={BOSS_DAILY_LIMIT}
@@ -1371,6 +1604,7 @@ export default function App() {
           characterLevels={saveData.characterLevels}
           unlockedAccessories={saveData.unlockedAccessories}
           accessoryLevels={saveData.accessoryLevels}
+          accessorySlots={sanitizeAccessorySlots(saveData.accessorySlots ?? DEFAULT_ACCESSORY_SLOTS)}
           equippedP1={saveData.equippedP1Accessories}
           equippedP2={saveData.equippedP2Accessories}
           equippedSkins={saveData.equippedSkins || {}}
@@ -1408,8 +1642,14 @@ export default function App() {
           characterUpgradeProgress={saveData.stats.characterUpgradeProgress || {}}
           unlockedAccessories={saveData.unlockedAccessories}
           accessoryLevels={saveData.accessoryLevels}
+          accessorySlots={sanitizeAccessorySlots(saveData.accessorySlots ?? DEFAULT_ACCESSORY_SLOTS)}
           equippedP1={saveData.equippedP1Accessories}
           equippedP2={saveData.equippedP2Accessories}
+          ownedCosmetics={sanitizeOwnedCosmetics(saveData.ownedCosmetics)}
+          equippedProfileFrame={saveData.equippedProfileFrame ?? null}
+          equippedNameplate={saveData.equippedNameplate ?? null}
+          equippedVictoryEffect={saveData.equippedVictoryEffect ?? null}
+          equippedModelSwap={saveData.equippedModelSwap ?? null}
           skinTickets={saveData.skinTickets || 0}
           ownedSkins={saveData.ownedSkins || []}
           equippedSkins={saveData.equippedSkins || {}}
@@ -1422,7 +1662,10 @@ export default function App() {
           onUpgradeCharacter={handleUpgradeCharacter}
           onBuyAccessory={handleBuyAccessory}
           onUpgradeAccessory={handleUpgradeAccessory}
+          onUpgradeAccessorySlots={handleUpgradeAccessorySlots}
           onToggleEquipAccessory={handleToggleEquipAccessory}
+          onBuyCosmetic={handleBuyCosmetic}
+          onEquipCosmetic={handleEquipCosmetic}
           onToggleFavorite={handleToggleFavoriteCharacter}
           onRollSkinGacha={handleRollSkinGacha}
           onEquipSkin={handleEquipSkin}
@@ -1558,6 +1801,7 @@ export default function App() {
         skinTickets={saveData.skinTickets || 0}
         rankPoints={saveData.rankPoints ?? 100}
         equippedTitle={saveData.equippedTitle || 'title_rookie'}
+        equippedNameplate={saveData.equippedNameplate ?? null}
         claimableMissionsCount={countClaimableMissions(saveData.missions)}
         canSpinDailyWheel={canSpinDailyWheel(saveData.dailyWheel)}
         hasAffordableShopItem={hasAffordableShopItem}
@@ -1674,6 +1918,42 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {/* Corner Achievement Unlock Toast Banner (shows for 5s then fades out) */}
+      {achToasts.length > 0 && (
+        <div className="fixed top-4 right-4 z-[96] flex flex-col gap-2 w-[88vw] max-w-xs pointer-events-none">
+          {achToasts.map((toast) => (
+            <div
+              key={toast.key}
+              className={`pointer-events-auto rounded-2xl border border-amber-400/75 bg-gradient-to-r from-[#1A160B]/95 via-[#171A26]/95 to-[#121622]/95 backdrop-blur-md shadow-2xl shadow-amber-500/20 px-3.5 py-3 flex items-center gap-3 ${
+                toast.exiting ? 'ach-toast-exit' : 'ach-toast-enter'
+              }`}
+            >
+              <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-400/50 flex items-center justify-center shrink-0">
+                <Award className="w-5 h-5 text-amber-300" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="text-[10px] font-bold uppercase tracking-widest text-amber-300">
+                  Mở Khóa Thành Tựu
+                </div>
+                <div className="text-sm font-extrabold text-white truncate">
+                  {toast.title}
+                </div>
+                {(toast.rewardCoins > 0 || toast.rewardTickets > 0) && (
+                  <div className="text-[11px] font-semibold text-emerald-300 mt-0.5">
+                    {toast.rewardCoins > 0 ? `+${toast.rewardCoins.toLocaleString()} xu` : ''}
+                    {toast.rewardCoins > 0 && toast.rewardTickets > 0 ? ' · ' : ''}
+                    {toast.rewardTickets > 0 ? `+${toast.rewardTickets} vé` : ''}
+                  </div>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Global Button Click/Tap Ripple Effect */}
+      <ButtonFxLayer enabled={saveData.settings.buttonClickFx !== false} />
 
       {/* Unread Online Room Chat Popup Notification */}
       {onlineSnap.latestUnreadPopup &&

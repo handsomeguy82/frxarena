@@ -2,7 +2,8 @@ import { CharacterSkinDef, SkinBuffEntry, SkinBuffStat, SkinRarity } from './typ
 
 export const SKIN_BALANCE = {
   MIN_BUFF_PCT: 0.01,
-  MAX_BUFF_PCT: 0.18,
+  MAX_BUFF_PCT: 0.05,
+  MAX_SKIN_BUFF_SPREAD: 0.05,
   GACHA_COST_COINS: 220,
   GACHA_COIN_COSTS: {
     1: 220,
@@ -24,39 +25,39 @@ export const SKIN_BALANCE = {
     common: {
       label: 'Thường',
       minBuff: 0.01,
-      maxBuff: 0.02,
+      maxBuff: 0.01,
       weight: 59.5,
       color: '#94A3B8',
       borderClass: 'border-slate-500/50 bg-slate-800/40 text-slate-200',
     },
     rare: {
       label: 'Uncommon',
-      minBuff: 0.03,
-      maxBuff: 0.04,
+      minBuff: 0.01,
+      maxBuff: 0.02,
       weight: 29,
       color: '#38BDF8',
       borderClass: 'border-sky-500/50 bg-sky-950/40 text-sky-200',
     },
     epic: {
       label: 'Rare',
-      minBuff: 0.04,
-      maxBuff: 0.1,
+      minBuff: 0.01,
+      maxBuff: 0.03,
       weight: 10,
       color: '#C084FC',
       borderClass: 'border-purple-500/50 bg-purple-950/40 text-purple-200',
     },
     legendary: {
       label: 'Legend',
-      minBuff: 0.1,
-      maxBuff: 0.15,
+      minBuff: 0.01,
+      maxBuff: 0.04,
       weight: 1,
       color: '#FACC15',
       borderClass: 'border-amber-400/70 bg-amber-950/40 text-amber-200',
     },
     mythical: {
       label: 'Mythical',
-      minBuff: 0.12,
-      maxBuff: 0.18,
+      minBuff: 0.01,
+      maxBuff: 0.05,
       weight: 0.5,
       color: '#F43F5E',
       borderClass: 'border-rose-400/80 bg-rose-950/45 text-rose-200',
@@ -136,15 +137,47 @@ export function formatSkinBuffSummary(skin: CharacterSkinDef): string {
     .join(' · ');
 }
 
+export function getSkinTotalBuffValue(skin: CharacterSkinDef): number {
+  const sum = getResolvedSkinBuffs(skin).reduce((acc, b) => acc + b.value, 0);
+  return Math.round(sum * 100) / 100;
+}
+
+export function getSkinMaxBuffSpread(skins: CharacterSkinDef[]): number {
+  if (skins.length === 0) return 0;
+  const totals = skins.map((s) => getSkinTotalBuffValue(s));
+  const minVal = Math.min(...totals);
+  const maxVal = Math.max(...totals);
+  return Math.round((maxVal - minVal) * 100) / 100;
+}
+
+export function enforceSkinBuffSpreadCap(
+  buffs: SkinBuffEntry[],
+  maxTotal = SKIN_BALANCE.MAX_SKIN_BUFF_SPREAD
+): SkinBuffEntry[] {
+  const cap = Math.max(0, Math.min(SKIN_BALANCE.MAX_BUFF_PCT, maxTotal));
+  const result: SkinBuffEntry[] = [];
+  let remaining = cap;
+  for (const b of buffs) {
+    if (remaining <= 0.0001) break;
+    const clamped = Math.max(0, Math.min(remaining, Math.min(cap, b.value)));
+    const rounded = Math.round(clamped * 100) / 100;
+    if (rounded >= 0.01) {
+      result.push({ stat: b.stat, value: rounded });
+      remaining = Math.round((remaining - rounded) * 100) / 100;
+    }
+  }
+  return result;
+}
+
 function buildMultiStatBuffs(
   primaryStat: SkinBuffStat,
-  primaryValue: number,
+  _primaryValue: number,
   rarity: SkinRarity,
   charIndex: number
 ): SkinBuffEntry[] {
-  const primary = clampSkinBuffValue(primaryValue, rarity, false);
+  // Giới hạn tổng mức buff của mọi skin tối đa 5% (0.05) để chênh lệch giữa các skin ≤ 5%
   if (rarity === 'common') {
-    return [{ stat: primaryStat, value: primary }];
+    return [{ stat: primaryStat, value: 0.01 }];
   }
 
   if (rarity === 'rare') {
@@ -159,11 +192,10 @@ function buildMultiStatBuffs(
       lifesteal: 'damage',
       jump: 'speed',
     };
-    const secStat = partnerMap[primaryStat];
-    return [
-      { stat: primaryStat, value: primary },
-      { stat: secStat, value: 0.03 },
-    ];
+    return enforceSkinBuffSpreadCap([
+      { stat: primaryStat, value: 0.01 },
+      { stat: partnerMap[primaryStat], value: 0.01 },
+    ]);
   }
 
   if (rarity === 'epic') {
@@ -179,42 +211,32 @@ function buildMultiStatBuffs(
       jump: ['speed', 'damage'],
     };
     const [s1, s2] = trioMap[primaryStat];
-    // Phụ trợ: 4%–7% (hpRegen tính theo HP/s nên giữ cố định 5)
-    const epicSecondary = (st: SkinBuffStat): number =>
-      st === 'hpRegen' ? 0.05 : Math.max(0.04, Math.round(primary * 0.65 * 100) / 100);
-    return [
-      { stat: primaryStat, value: primary },
-      { stat: s1, value: epicSecondary(s1) },
-      { stat: s2, value: epicSecondary(s2) },
-    ];
+    return enforceSkinBuffSpreadCap([
+      { stat: primaryStat, value: 0.01 },
+      { stat: s1, value: 0.01 },
+      { stat: s2, value: 0.01 },
+    ]);
   }
 
   if (rarity === 'mythical') {
-    return [
-      { stat: 'damage', value: 0.18 },
-      { stat: 'defense', value: 0.16 },
-      { stat: 'speed', value: 0.14 },
-      { stat: 'hpRegen', value: 0.15 },
-      { stat: 'critRate', value: 0.14 },
-      { stat: 'jump', value: 0.12 },
-      { stat: 'cdr', value: 0.15 },
-    ];
+    return enforceSkinBuffSpreadCap([
+      { stat: 'damage', value: 0.01 },
+      { stat: 'defense', value: 0.01 },
+      { stat: 'speed', value: 0.01 },
+      { stat: 'critRate', value: 0.01 },
+      { stat: 'cdr', value: 0.01 },
+    ]);
   }
 
-  // Legendary: full 5-stat powerhouse covering Sát Thương, Phòng Thủ, Chí Mạng, Tốc Độ, Hồi Máu!
-  const coreFive: SkinBuffStat[] = ['damage', 'defense', 'critRate', 'speed', 'hpRegen'];
-  const entries: SkinBuffEntry[] = [{ stat: primaryStat, value: primary }];
-  // Legend: mọi chỉ số % nằm trong 10%–15%; hpRegen tính theo HP/s nên giữ 6 để không quá mạnh
-  const legendSecondary = (st: SkinBuffStat): number =>
-    st === 'hpRegen' ? 0.06 : Math.max(0.1, Math.round(primary * 0.8 * 100) / 100);
-
-  for (const st of coreFive) {
+  // Legendary: 4 stats x 1% = 4% total (strictly below 5% cap!)
+  const coreFour: SkinBuffStat[] = ['damage', 'defense', 'critRate', 'speed'];
+  const entries: SkinBuffEntry[] = [{ stat: primaryStat, value: 0.01 }];
+  for (const st of coreFour) {
     if (st === primaryStat) continue;
-    if (entries.length >= 5) break;
-    entries.push({ stat: st, value: legendSecondary(st) });
+    if (entries.length >= 4) break;
+    entries.push({ stat: st, value: 0.01 });
   }
-
-  return entries;
+  return enforceSkinBuffSpreadCap(entries);
 }
 
 interface PalettePreset {
@@ -468,10 +490,20 @@ const CHAR_SKIN_TEMPLATES: {
     charId: 'goku',
     charName: 'Son Goku',
     presets: [
-      { suffix: 'turtle', titlePrefix: 'Quy Phái Cổ Điển', rarity: 'common', buffStat: 'hp', buffValue: 0.02, primaryColor: '#EA580C', secondaryColor: '#1D4ED8', accentColor: '#FACC15', auraColor: '#FB923C' },
-      { suffix: 'ssj', titlePrefix: 'Siêu Saiyan Vàng', rarity: 'rare', buffStat: 'damage', buffValue: 0.04, primaryColor: '#FACC15', secondaryColor: '#C2410C', accentColor: '#FEF08A', auraColor: '#FDE047' },
-      { suffix: 'god', titlePrefix: 'Saiyan Thần Đỏ', rarity: 'epic', buffStat: 'speed', buffValue: 0.05, primaryColor: '#E11D48', secondaryColor: '#1E293B', accentColor: '#FDA4AF', auraColor: '#F43F5E' },
-      { suffix: 'ui', titlePrefix: 'Bản Năng Vô Cực', rarity: 'legendary', buffStat: 'damage', buffValue: 0.10, primaryColor: '#E2E8F0', secondaryColor: '#0F172A', accentColor: '#38BDF8', auraColor: '#BAE6FD' },
+      { suffix: 'turtle', titlePrefix: 'Quy Phái Cổ Điển', rarity: 'common', buffStat: 'hp', buffValue: 0.01, primaryColor: '#EA580C', secondaryColor: '#1D4ED8', accentColor: '#FACC15', auraColor: '#FB923C' },
+      { suffix: 'ssj', titlePrefix: 'Siêu Saiyan Vàng', rarity: 'rare', buffStat: 'damage', buffValue: 0.02, primaryColor: '#FACC15', secondaryColor: '#C2410C', accentColor: '#FEF08A', auraColor: '#FDE047' },
+      { suffix: 'god', titlePrefix: 'Saiyan Thần Đỏ', rarity: 'epic', buffStat: 'speed', buffValue: 0.03, primaryColor: '#E11D48', secondaryColor: '#1E293B', accentColor: '#FDA4AF', auraColor: '#F43F5E' },
+      { suffix: 'ui', titlePrefix: 'Bản Năng Vô Cực', rarity: 'legendary', buffStat: 'damage', buffValue: 0.04, primaryColor: '#E2E8F0', secondaryColor: '#0F172A', accentColor: '#38BDF8', auraColor: '#BAE6FD' },
+    ],
+  },
+  {
+    charId: 'ryu',
+    charName: 'Ryu Ishigori',
+    presets: [
+      { suffix: 'sendai', titlePrefix: 'Sendai Hắc Y', rarity: 'common', buffStat: 'damage', buffValue: 0.01, primaryColor: '#1E293B', secondaryColor: '#090D16', accentColor: '#EC4899', auraColor: '#F472B6' },
+      { suffix: 'dessert', titlePrefix: 'Tráng Miệng Ngọt', rarity: 'rare', buffStat: 'cdr', buffValue: 0.02, primaryColor: '#BE185D', secondaryColor: '#1F2937', accentColor: '#FDE047', auraColor: '#F472B6' },
+      { suffix: 'granite', titlePrefix: 'Đại Pháo Trán Hồng', rarity: 'epic', buffStat: 'damage', buffValue: 0.03, primaryColor: '#EC4899', secondaryColor: '#111827', accentColor: '#38BDF8', auraColor: '#F43F5E' },
+      { suffix: 'emperor', titlePrefix: 'Chú Thuật Pháo Đế', rarity: 'legendary', buffStat: 'damage', buffValue: 0.04, primaryColor: '#FACC15', secondaryColor: '#1E1B4B', accentColor: '#F43F5E', auraColor: '#F472B6' },
     ],
   },
 ];
@@ -501,8 +533,8 @@ export const CHARACTER_SKINS: CharacterSkinDef[] = CHAR_SKIN_TEMPLATES.flatMap((
     name: `${entry.charName} Prime`,
     rarity: 'mythical',
     buffStat: 'damage',
-    buffValue: 0.18,
-    buffs: buildMultiStatBuffs('damage', 0.18, 'mythical', charIdx),
+    buffValue: 0.05,
+    buffs: buildMultiStatBuffs('damage', 0.05, 'mythical', charIdx),
     primaryColor: '#F43F5E',
     secondaryColor: '#0F172A',
     accentColor: '#FACC15',

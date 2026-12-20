@@ -20,55 +20,45 @@ const BADGE_COLOR_CLASSES: Record<WhatsNewSectionPayload['badgeColor'], string> 
 };
 
 const DEFAULT_WHATS_NEW: WhatsNewPayload = {
-  version: 'UPDATE 8.5 · EVENT ĐUA TOP 10K XU',
-  subtitle: 'EVENT ĐUA TOP 10.000 XU (1/1/2026) · TƯỚNG YÊU THÍCH · HẮC ĐẾ HƯ KHÔNG',
+  version: 'UPDATE 9',
+  subtitle: 'Nhân vật Ryu • Cosmetic 0% PvP • Slot Phụ Kiện • Cân bằng Buff Skin ≤ 5%',
   updatedAt: 0,
   sections: [
     {
-      badge: 'EVENT · 10.000 XU',
-      badgeColor: 'amber',
-      title: 'Event Đua Top Bảng Xếp Hạng · Giải Thưởng 10.000 Xu (Kết thúc 1/1/2026)',
-      items: [
-        'Sự kiện Đua Top Bảng Xếp Hạng toàn máy chủ — người chơi giữ hạng Top cao nhất sẽ nhận giải thưởng lớn 10.000 Xu!',
-        'Thời gian kết thúc sự kiện: 1/1/2026 — hãy tích cực leo Rank, cày Số Thắng & săn kỷ lục Clear Raid ngay từ bây giờ.',
-      ],
-    },
-    {
-      badge: 'CẬP NHẬT MỚI',
-      badgeColor: 'emerald',
-      title: 'Tướng Yêu Thích, Camera Mobile Rộng & Nâng Cấp Online',
-      items: [
-        'Đánh dấu Ngôi sao (★) Tướng Yêu Thích để tự động chọn sẵn khi vào Play Battle & Phòng Online.',
-        'Đẩy tướng đủ điều kiện nâng cấp lên ô đầu tiên trong Shop, bổ sung hiệu ứng ăn mừng nhập Giftcode thành công & zoom camera rộng hơn trên điện thoại.',
-        'Áp dụng giới hạn 3 lượt Boss/ngày cho Online Co-op Raid Boss, chặn trùng tên khi vào phòng/vào trận & sửa lỗi thừa nhân vật khi mời bạn.',
-      ],
-    },
-    {
-      badge: 'BOSS RIÊNG · 4 PHA',
+      badge: 'NHÂN VẬT MỚI',
       badgeColor: 'rose',
-      title: 'Boss Hắc Đế Hư Không & Co-op Raid Boss (2–4 Người)',
+      title: 'Nhân vật mới: Ryu (Ishigori Ryu · Jujutsu Kaisen)',
       items: [
-        'Boss mới Hắc Đế Hư Không với 4 Pha (100% → 75% → 45% → 20% HP) và 12 chiêu thức cảnh báo né đòn riêng biệt.',
-        'Chế độ Online Co-op Raid Boss (2–4 người chung Đội Đỏ): phá Trụ Hư Không cùng lúc, đứng chắn đòn Dấu Ấn, cứu đồng đội gục và chạy đua trước khi Boss Enrage.',
-        'Phần thưởng Raid Boss chia theo đóng góp (sát thương, cơ chế, hỗ trợ, sống sót), đảm bảo sàn 15% và trần tối đa 60%/người, được máy chủ xác thực.',
-      ],
-    } as WhatsNewSectionPayload,
-    {
-      badge: 'XẾP HẠNG & HỒ SƠ',
-      badgeColor: 'sky',
-      title: 'Bảng Xếp Hạng Toàn Server & Hồ Sơ Công Khai',
-      items: [
-        'Bảng xếp hạng Rank, Thắng, Tốc độ Clear Raid, Combo Cao Nhất và Thành Tựu (lọc Tuần / Mùa / Mọi thời đại) kèm huy hiệu Rank vẽ Canvas.',
-        'Hồ sơ công khai đồng bộ đa thiết bị: xem tướng tủ, tỉ lệ thắng, danh hiệu, chuỗi trận gần nhất, kết bạn hoặc mời phòng nhanh.',
+        'Nội tại Quá Nhiệt: Đồng hồ 0–100% bên phải nhân vật. Khi quá nhiệt khóa Chiêu 1 & 3; nhảy 2 lần rồi đánh thường trên không hiện "tạo dáng nice!" (-60% nhiệt, 1s); đạt 100% tự rút lược chải tóc về 0% (2.25s).',
+        'Chiêu 1 (Granite Blast): Tap 37.5 sát thương (+5% nhiệt) / Hold 75 sát thương (tích lực 1.1s, +20% nhiệt), hồi 0.5s, gây choáng, phá block.',
+        'Chiêu 2 (Unsatisfied): Tốc biến ra đằng sau đấm 2 phát, hất tung lên trời rồi nhảy lên đấm 1 cú sét (1s, tổng 300 sát thương, choáng full, phá block, hồi 10s).',
+        'Chiêu 3 (Appetizer): Bắn 3 tia Granite Blast ngang về phía trước (39 sát thương/tia, gây choáng, hồi 8s, có thể chặn, +30% nhiệt). Nộ: tia năng lượng cực rộng 3s rồi đẩy nhiệt lên 100%.',
       ],
     },
     {
-      badge: 'SKIN GACHA & EXPERT',
-      badgeColor: 'amber',
-      title: 'Skin Nhân Vật Gacha (1–15% Buff) & Thành Tựu Expert Mới',
+      badge: 'COSMETIC · 0% PVP',
+      badgeColor: 'sky',
+      title: 'Cosmetic Thuần Túy & 12 Hiệu Ứng/Khung Hồ Sơ Discord',
       items: [
-        'Hoàn thành Nhiệm Vụ để nhận Vé Gacha Skin! Mỗi Skin chỉ có 1 chỉ số chính (Thường 1–2%, Uncommon 3–4%, Rare 4–10%, Legend 10–15%), không cộng dồn và kiểm tra sở hữu trên server.',
-        'Thêm hai nhóm Thành Tựu Expert mới: Nhóm Hoàn Hảo (không mất máu / không trúng đòn) và Nhóm Máu Thấp (lật kèo ≤ 3–10% HP) kèm Danh Hiệu độc quyền.',
+        'Cửa hàng Trang Trí mua hoàn toàn bằng xu: khung & hiệu ứng hồ sơ, hiệu ứng chiến thắng và đổi model nhân vật — cam kết không ảnh hưởng chỉ số PvP.',
+        'Bổ sung 12 mẫu khung & hiệu ứng hồ sơ động lấy cảm hứng từ Discord (Sakura, Cosmic, Tai Mèo Neon, Angel Halo, Devil Horns, Cyberpunk Glitch, Lightning, Aurora, Fire Aura, Dragon, Butterfly, Nitro Prism).',
+      ],
+    },
+    {
+      badge: 'SLOT PHỤ KIỆN',
+      badgeColor: 'emerald',
+      title: 'Mở Rộng Slot Phụ Kiện (Tối Đa 4 Slot) & Cân Bằng Mới',
+      items: [
+        'Mặc định 2 slot ban đầu, nâng cấp lần 1 (2→3) tốn 1.000 xu và lần 2 (3→4) tốn 2.000 xu.',
+        'Mỗi phụ kiện đều có mặt mạnh và mặt yếu hiển thị rõ trong Shop và cấu hình trận đấu.',
+      ],
+    },
+    {
+      badge: 'CÂN BẰNG SKIN',
+      badgeColor: 'amber',
+      title: 'Cân Bằng Buff Skin (Giới Hạn Chênh Lệch 5%)',
+      items: [
+        'Giảm mức buff của toàn bộ skin và giới hạn độ chênh lệch tối đa giữa các skin còn 5% (Common 1%, Rare 2%, Epic 3%, Legendary 4%, Mythical 5%).',
       ],
     },
   ],

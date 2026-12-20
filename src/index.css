@@ -151,3 +151,235 @@
 .skin-glint-star {
   animation: skin-glint-sparkle 1.8s ease-in-out infinite;
 }
+
+@keyframes discord-float-down {
+  0% { transform: translateY(-14px) translateX(0) rotate(0deg); opacity: 0; }
+  15% { opacity: 0.9; }
+  85% { opacity: 0.85; }
+  100% { transform: translateY(115%) translateX(18px) rotate(160deg); opacity: 0; }
+}
+
+@keyframes discord-ember-up {
+  0% { transform: translateY(105%) scale(0.7); opacity: 0; }
+  20% { opacity: 0.9; }
+  85% { opacity: 0.65; }
+  100% { transform: translateY(-18px) scale(1.15); opacity: 0; }
+}
+
+@keyframes discord-twinkle {
+  0%, 100% { opacity: 0.25; transform: scale(0.7); }
+  50% { opacity: 1; transform: scale(1.25); }
+}
+
+@keyframes discord-aurora-shift {
+  0%, 100% { opacity: 0.35; transform: translateX(-18%) skewX(-12deg); }
+  50% { opacity: 0.65; transform: translateX(18%) skewX(12deg); }
+}
+
+@keyframes discord-prism-pan {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+@keyframes discord-bolt-flash {
+  0%, 82%, 100% { opacity: 0.1; }
+  85% { opacity: 1; }
+  88% { opacity: 0.25; }
+  91% { opacity: 0.95; }
+}
+
+@keyframes discord-scan-move {
+  0% { transform: translateY(-100%); }
+  100% { transform: translateY(250%); }
+}
+
+.discord-petal {
+  animation: discord-float-down 4.2s linear infinite;
+}
+.discord-ember {
+  animation: discord-ember-up 2.8s ease-out infinite;
+}
+.discord-star {
+  animation: discord-twinkle 2.1s ease-in-out infinite;
+}
+.discord-aurora {
+  animation: discord-aurora-shift 4.6s ease-in-out infinite;
+}
+.discord-prism-bg {
+  background-size: 260% 260%;
+  animation: discord-prism-pan 4.5s ease infinite;
+}
+.discord-bolt {
+  animation: discord-bolt-flash 2.6s ease-in-out infinite;
+}
+.discord-scanline {
+  animation: discord-scan-move 2.4s linear infinite;
+}
+
+@keyframes mythical-border-flow {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+@keyframes floral-glow-pulse {
+  0%, 100% { opacity: 0.55; transform: scale(0.92); }
+  50% { opacity: 1; transform: scale(1.18); }
+}
+
+@keyframes duck-dive-bob {
+  0%, 100% { transform: translateY(0px) rotate(-1.5deg); }
+  50% { transform: translateY(4px) rotate(1.5deg); }
+}
+
+@keyframes pond-surface-shimmer {
+  0%, 100% { opacity: 0.72; transform: translateX(-3%); }
+  50% { opacity: 0.96; transform: translateX(3%); }
+}
+
+@keyframes duck-bubble-up {
+  0% { transform: translateY(8px) scale(0.5); opacity: 0; }
+  22% { opacity: 0.85; }
+  80% { opacity: 0.6; }
+  100% { transform: translateY(-34px) scale(1.08); opacity: 0; }
+}
+
+.mythical-shimmer-bar {
+  background-size: 280% 280%;
+  animation: mythical-border-flow 3.8s ease infinite;
+}
+
+.floral-twinkle {
+  animation: floral-glow-pulse 2.4s ease-in-out infinite;
+}
+
+.mythical-nameplate {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(105deg, #162819 0%, #1f3622 48%, #182b1b 100%);
+  border-color: rgba(134, 239, 172, 0.35);
+  box-shadow: 0 2px 14px rgba(16, 48, 24, 0.55), inset 0 1px 0 rgba(220, 252, 231, 0.14);
+}
+
+.duck-bob {
+  animation: duck-dive-bob 2.8s ease-in-out infinite;
+}
+
+.pond-shimmer {
+  animation: pond-surface-shimmer 4.2s ease-in-out infinite;
+}
+
+.duck-bubble {
+  animation: duck-bubble-up 2.6s ease-out infinite;
+}
+
+@keyframes np-rain-fall {
+  0% { transform: translate(0, -14px); opacity: 0; }
+  20% { opacity: 0.7; }
+  80% { opacity: 0.55; }
+  100% { transform: translate(-8px, 46px); opacity: 0; }
+}
+
+@keyframes np-ripple-ring {
+  0% { transform: scale(0.35); opacity: 0.9; }
+  100% { transform: scale(1.85); opacity: 0; }
+}
+
+@keyframes np-twinkle {
+  0%, 100% { opacity: 0.35; transform: scale(0.8); }
+  50% { opacity: 1; transform: scale(1.22); }
+}
+
+@keyframes np-shooting-star {
+  0% { transform: translate(0, 0) scaleX(0.4); opacity: 0; }
+  25% { opacity: 0.95; }
+  65% { transform: translate(34px, 6px) scaleX(1.1); opacity: 0.65; }
+  100% { transform: translate(54px, 10px) scaleX(0.2); opacity: 0; }
+}
+
+@keyframes np-ember-streak {
+  0% { transform: translateX(18px); opacity: 0; }
+  30% { opacity: 0.95; }
+  100% { transform: translateX(-64px); opacity: 0; }
+}
+
+@keyframes np-nebula-drift {
+  0%, 100% { transform: scale(1) translate(0, 0); opacity: 0.85; }
+  50% { transform: scale(1.08) translate(-4px, 2px); opacity: 1; }
+}
+
+.np-rain {
+  animation: np-rain-fall 1.6s linear infinite;
+}
+.np-ripple {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: np-ripple-ring 2.2s ease-out infinite;
+}
+.np-star {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: np-twinkle 2.4s ease-in-out infinite;
+}
+.np-meteor {
+  animation: np-shooting-star 3.6s ease-out infinite;
+}
+.np-streak {
+  animation: np-ember-streak 1.9s linear infinite;
+}
+.np-nebula {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: np-nebula-drift 5.5s ease-in-out infinite;
+}
+
+@keyframes ach-toast-in {
+  0% { transform: translateX(28px) scale(0.95); opacity: 0; }
+  100% { transform: translateX(0) scale(1); opacity: 1; }
+}
+
+@keyframes ach-toast-out {
+  0% { transform: translateX(0) scale(1); opacity: 1; }
+  100% { transform: translateX(28px) scale(0.95); opacity: 0; }
+}
+
+.ach-toast-enter {
+  animation: ach-toast-in 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+.ach-toast-exit {
+  animation: ach-toast-out 0.6s ease-in forwards;
+}
+
+/* Global tactile click feedback for every button (independent scale property never fights translate/rotate) */
+button:not(:disabled) {
+  cursor: pointer;
+}
+body:not(.no-btn-fx) button:not(:disabled) {
+  transition-property: color, background-color, border-color, box-shadow, opacity, scale, filter;
+  transition-duration: 140ms;
+  transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+body:not(.no-btn-fx) button:not(:disabled):active {
+  scale: 0.955;
+  filter: brightness(1.12);
+}
+
+@keyframes global-btn-ripple-burst {
+  0% {
+    transform: translate(-50%, -50%) scale(0.18);
+    opacity: 0.9;
+    border-width: 2.5px;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1.35);
+    opacity: 0;
+    border-width: 1px;
+  }
+}
+
+.global-btn-ripple {
+  border-style: solid;
+  animation: global-btn-ripple-burst 0.44s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+

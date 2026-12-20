@@ -21,9 +21,14 @@ import {
   Skull,
   Timer,
   Crown,
-} from 'lucide-react';
+  Crosshair,
+  Star,
+  ChevronUp,
+  ChevronDown,
+} from './CanvasGlyph';
 import { GameEngine } from '../game/engine';
 import { getCharacterById } from '../game/characters';
+import { getCosmeticById } from '../game/cosmetics';
 import { RAID_BOSS_ID, RAID_BOSS_PHASE_SKILLS } from '../game/raidBoss';
 import { getBossAttemptsLeft } from '../game/bossDaily';
 import { getBossWinRankPoints, getBotWinRankPoints } from '../game/ranks';
@@ -51,6 +56,8 @@ import {
   RemoteInputFlags,
   SaveData,
   TouchControlsSettings,
+  TrainingDummyBehavior,
+  TrainingOptions,
 } from '../game/types';
 
 interface BattleArenaProps {
@@ -152,6 +159,38 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   );
   const toastTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
+  const [practiceToolsOpen, setPracticeToolsOpen] = useState<boolean | null>(null);
+  const [trainingOpts, setTrainingOpts] = useState<TrainingOptions>({
+    showHitboxes: false,
+    showFrameData: true,
+    dummyBehavior: 'idle',
+    autoRegenHp: true,
+    infiniteRage: false,
+    noCooldowns: false,
+  });
+  const [finisherCooldown, setFinisherCooldown] = useState(false);
+  const [finisherNotice, setFinisherNotice] = useState<string | null>(null);
+  const updateTrainingOpt = (patch: Partial<TrainingOptions>) => {
+    setTrainingOpts((prev) => {
+      const next = { ...prev, ...patch };
+      engineRef.current?.setTrainingOptions(patch);
+      return next;
+    });
+  };
+  const triggerMyFinisher = () => {
+    if (finisherCooldown) return;
+    const fxId = saveData.equippedVictoryEffect || 'victory_gold_fireworks';
+    onlineClient.triggerFinisher(fxId);
+    engineRef.current?.triggerOnlineFinisherById(fxId);
+    setFinisherCooldown(true);
+    setTimeout(() => setFinisherCooldown(false), 2600);
+  };
+  const centerHudRef = useRef<HTMLDivElement | null>(null);
+  const centerHudFadedRef = useRef(false);
+  const [centerHudFaded, setCenterHudFaded] = useState(false);
+  const raidHudRef = useRef<HTMLDivElement | null>(null);
+  const raidHudFadedRef = useRef(false);
+  const [raidHudFaded, setRaidHudFaded] = useState(false);
   const [showTouchControls, setShowTouchControls] = useState<boolean>(() =>
     typeof window !== 'undefined' &&
     ('ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth < 1024)
@@ -213,9 +252,18 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               coinsEarned: result.coinsEarned * 2,
               coinBreakdown: [
                 ...result.coinBreakdown,
-                { label: '⚡ Sự kiện x2 Coin Boost', amount: result.coinsEarned },
+                { label: 'Sự kiện x2 Coin Boost', amount: result.coinsEarned },
               ],
             };
+          }
+          const endWinTeam =
+            finalResult.winnerTeam ??
+            (finalResult.winner === 'p1' ? 0 : finalResult.winner === 'p2' ? 1 : 'draw');
+          if (endWinTeam === localTeam && config.p1VictoryEffect) {
+            const vCos = getCosmeticById(config.p1VictoryEffect);
+            if (vCos?.victoryKind === 'blue_lightning') {
+              soundEngine.playFinisherSfx('blue_lightning');
+            }
           }
           setMatchResult(finalResult);
           onFinishSave(finalResult);
@@ -288,6 +336,18 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           engine?.applyAuthoritativeMatchResult(res);
         })
       );
+      unsubs.push(
+        onlineClient.onEvent<{
+          memberId: string;
+          name: string;
+          team: number;
+          victoryEffectId: string;
+        }>('battle:finisher', (ev) => {
+          engine?.triggerOnlineFinisherById(ev.victoryEffectId);
+          setFinisherNotice(`${ev.name} kích hoạt kết liễu!`);
+          setTimeout(() => setFinisherNotice(null), 2600);
+        })
+      );
 
       if (isOnlinePlayer) {
         const flushLocalInput = (forceHeartbeat = false) => {
@@ -306,8 +366,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           if (changed || (forceHeartbeat && now - lastSentAt >= heartbeatMs)) {
             prevActions = { ...actions };
             lastSentAt = now;
+            const nextSeq = ++seq;
+            engine?.setLocalInputSeq(nextSeq, onlineClient.getState().pingMs);
             onlineClient.sendInput({
-              seq: ++seq,
+              seq: nextSeq,
               actions,
               doubleTapDashDir,
               fighterIndex: config.localPlayerIndex,
@@ -431,6 +493,60 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   useEffect(() => {
     engineRef.current?.setCompactMobileView(showTouchControls);
   }, [showTouchControls]);
+
+  // HUD giữa (bảng điểm + thanh Boss/Raid) tự mờ khi nhân vật đi vào vùng bị che.
+  // Có hysteresis để không nhấp nháy. Cảnh báo né đòn (telegraph) KHÔNG bao giờ bị mờ.
+  const hudAutoFadeOn = settings.hudAutoFade !== false;
+  useEffect(() => {
+    const targets = [
+      { ref: centerHudRef, flag: centerHudFadedRef, set: setCenterHudFaded },
+      { ref: raidHudRef, flag: raidHudFadedRef, set: setRaidHudFaded },
+    ];
+    if (!hudAutoFadeOn) {
+      targets.forEach((t) => {
+        t.flag.current = false;
+        t.set(false);
+      });
+      return;
+    }
+    const id = setInterval(() => {
+      const engine = engineRef.current;
+      const canvas = canvasRef.current;
+      if (!engine || !canvas) return;
+      const cr = canvas.getBoundingClientRect();
+      if (cr.width <= 0 || cr.height <= 0) return;
+      const boxes = engine.getFighterScreenBoxes();
+      targets.forEach((t) => {
+        const el = t.ref.current;
+        if (!el) {
+          if (t.flag.current) {
+            t.flag.current = false;
+            t.set(false);
+          }
+          return;
+        }
+        const rect = el.getBoundingClientRect();
+        if (rect.width <= 0) return;
+        const pad = t.flag.current ? 46 : 14; // cần ra xa hơn mới hiện lại
+        const overlap = boxes.some((b) => {
+          const px = cr.left + b.x * cr.width;
+          const top = cr.top + b.yTop * cr.height;
+          const bottom = cr.top + b.yBottom * cr.height;
+          return (
+            px >= rect.left - pad - 24 &&
+            px <= rect.right + pad + 24 &&
+            top <= rect.bottom + pad &&
+            bottom >= rect.top - pad
+          );
+        });
+        if (overlap !== t.flag.current) {
+          t.flag.current = overlap;
+          t.set(overlap);
+        }
+      });
+    }, 120);
+    return () => clearInterval(id);
+  }, [hudAutoFadeOn, rematchCounter]);
 
   // Track unread room chat & non-blocking auto-fading live message feed during combat
   useEffect(() => {
@@ -559,6 +675,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   };
 
   const compactHud = showTouchControls;
+  // Trên mobile mặc định thu gọn công cụ luyện tập để không che giữa map
+  const practiceToolsVisible = practiceToolsOpen ?? !compactHud;
+  const slimHud = (settings.hudStyle ?? 'compact') === 'compact';
+  const showWeatherChip = settings.showWeatherChip !== false;
   const weatherMeta = hud ? WEATHER_CATALOG[hud.weather] : WEATHER_CATALOG.sunny;
   const activeTouchDef = isOnline
     ? localDef
@@ -617,7 +737,398 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       <canvas ref={canvasRef} className="block w-full h-full touch-none" />
 
       {/* Top Fighting HUD (auto-scales down in mobile/touch mode so arena stays unobstructed) */}
-      {hud && (
+      {hud && (() => {
+        const fadeCls = `transition-opacity duration-200 ${centerHudFaded ? 'opacity-25' : 'opacity-100'}`;
+
+        const classicCard = (
+              <div
+                ref={centerHudRef}
+                className={`${fadeCls} bg-[#141824]/95 border-slate-700 rounded-lg text-center shadow-lg ${
+                  compactHud
+                    ? 'border px-2 py-0.5 min-w-[58px] sm:min-w-[74px]'
+                    : 'border-2 px-3 py-1.5 min-w-[92px]'
+                }`}
+              >
+                <div className={`uppercase tracking-wider ${hud.mode === 'practice' ? 'text-emerald-400 font-bold' : 'text-slate-400'} ${compactHud ? 'text-[8px] sm:text-[9px]' : 'text-[10px]'}`}>
+                  {hud.mode === 'practice' ? 'LUYỆN TẬP' : `R${hud.currentRound}/${hud.totalRounds}`}
+                </div>
+                <div
+                  className={`font-mono-num font-extrabold text-white leading-none my-0.5 ${
+                    compactHud ? 'text-base sm:text-xl' : 'text-2xl md:text-3xl'
+                  }`}
+                >
+                  {hud.timeRemaining < 0 ? '∞' : Math.ceil(hud.timeRemaining)}
+                </div>
+                {hud.mode === 'practice' ? (
+                  <div className="pt-0.5 mt-0.5 border-t border-slate-700/80 text-[9px] sm:text-[10px] font-bold text-emerald-300">
+                    COMBO LAB
+                  </div>
+                ) : (
+                  <div
+                    className={`flex items-center justify-center gap-1 pt-0.5 mt-0.5 border-t border-slate-700/80 font-mono-num font-extrabold leading-none ${
+                      compactHud ? 'text-[11px] sm:text-xs' : 'text-sm md:text-base pt-1 mt-1 gap-1.5'
+                    }`}
+                  >
+                    <span className="text-red-400">{hud.p1.roundsWon}</span>
+                    <span className="text-slate-500 text-[10px]">-</span>
+                    <span className="text-blue-400">{hud.p2.roundsWon}</span>
+                  </div>
+                )}
+              </div>
+        );
+
+        const slimCard = (
+          <div
+            ref={centerHudRef}
+            className={`${fadeCls} bg-[#141824]/95 border border-slate-700 rounded-full shadow-lg flex items-center justify-center gap-1.5 whitespace-nowrap ${
+              compactHud ? 'px-2.5 py-0.5 text-[10px]' : 'px-4 py-1 text-xs'
+            }`}
+          >
+            {hud.mode === 'practice' ? (
+              <span className="text-emerald-400 font-bold uppercase tracking-wider">LUYỆN TẬP</span>
+            ) : (
+              <span className="text-slate-300 font-bold font-mono-num">
+                R{hud.currentRound}/{hud.totalRounds}
+              </span>
+            )}
+            <span className="text-slate-600">·</span>
+            <span className={`font-mono-num font-extrabold text-white leading-none ${compactHud ? 'text-sm' : 'text-lg'}`}>
+              {hud.timeRemaining < 0 ? '∞' : Math.ceil(hud.timeRemaining)}
+            </span>
+            {hud.mode !== 'practice' && (
+              <>
+                <span className="text-slate-600">·</span>
+                <span className="font-mono-num font-extrabold">
+                  <span className="text-red-400">{hud.p1.roundsWon}</span>
+                  <span className="text-slate-500 mx-0.5">-</span>
+                  <span className="text-blue-400">{hud.p2.roundsWon}</span>
+                </span>
+                {showWeatherChip && (
+                  <span title={weatherMeta.name} className="flex items-center">
+                    <Cloud className="w-3 h-3" style={{ color: weatherMeta.color }} />
+                  </span>
+                )}
+              </>
+            )}
+          </div>
+        );
+
+        const weatherChip = (hud.mode !== 'practice' && showWeatherChip && (
+                <div
+                  className={`${fadeCls} flex items-center gap-1 rounded bg-slate-900/85 border border-slate-700 font-medium whitespace-nowrap ${
+                    compactHud ? 'px-1.5 py-0 text-[9px]' : 'px-2 py-0.5 text-[10px]'
+                  }`}
+                >
+                  <Cloud className={compactHud ? 'w-2.5 h-2.5' : 'w-3 h-3'} style={{ color: weatherMeta.color }} />
+                  <span style={{ color: weatherMeta.color }}>{weatherMeta.name}</span>
+                </div>
+              ));
+
+        const practiceTools = (
+          <>
+              {hud.mode === 'practice' && compactHud && (
+                <button
+                  type="button"
+                  onClick={() => setPracticeToolsOpen(!practiceToolsVisible)}
+                  className="pointer-events-auto px-2 py-0.5 rounded bg-emerald-950/90 border border-emerald-500/60 text-emerald-200 text-[9px] font-bold whitespace-nowrap"
+                >
+                  {practiceToolsVisible ? <>Ẩn công cụ <ChevronUp className="w-2.5 h-2.5" /></> : <>Công cụ luyện <ChevronDown className="w-2.5 h-2.5" /></>}
+                </button>
+              )}
+              {hud.mode === 'practice' && practiceToolsVisible && (
+                <div
+                  className={`pointer-events-auto flex items-center gap-1 flex-wrap justify-center max-w-[92vw] sm:max-w-xl bg-[#141824]/92 p-1.5 rounded-lg border border-slate-700/80 shadow-lg ${
+                    compactHud
+                      ? `absolute top-full mt-1 z-30 ${
+                        slimHud ? 'left-0' : 'left-1/2 -translate-x-1/2'
+                      }`
+                      : ''
+                  }`}
+                >
+                  <button
+                    onClick={() => {
+                      soundEngine.playSfx('click');
+                      engineRef.current?.resetPracticeDummy();
+                    }}
+                    className="px-2 py-1 rounded bg-emerald-950/90 hover:bg-emerald-900 border border-emerald-500/60 text-emerald-200 text-[10px] font-bold flex items-center gap-1 whitespace-nowrap"
+                    title="Đặt lại Dummy 4.000 HP về vị trí tập"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    Reset Dummy
+                  </button>
+                  <button
+                    onClick={() => {
+                      soundEngine.playSfx('click');
+                      engineRef.current?.resetPracticePositions();
+                    }}
+                    className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-[10px] font-bold whitespace-nowrap"
+                  >
+                    Reset Vị Trí
+                  </button>
+                  <button
+                    onClick={() => {
+                      soundEngine.playSfx('rage');
+                      engineRef.current?.fillPracticeRage();
+                    }}
+                    className="px-2 py-1 rounded bg-amber-950/90 hover:bg-amber-900 border border-amber-500/60 text-amber-200 text-[10px] font-bold flex items-center gap-1 whitespace-nowrap"
+                    title="Làm đầy 100% Nộ và hồi toàn bộ chiêu"
+                  >
+                    <Zap className="w-3 h-3" />
+                    Max Nộ / 0 CD
+                  </button>
+                  <button
+                    onClick={() => {
+                      soundEngine.playSfx('click');
+                      updateTrainingOpt({ showHitboxes: !trainingOpts.showHitboxes });
+                    }}
+                    className={`px-2 py-1 rounded border text-[10px] font-bold whitespace-nowrap ${
+                      trainingOpts.showHitboxes
+                        ? 'bg-rose-600/30 border-rose-400 text-rose-200'
+                        : 'bg-slate-900 border-slate-700 text-slate-300'
+                    }`}
+                  >
+                    Hitbox: {trainingOpts.showHitboxes ? 'BẬT' : 'TẮT'}
+                  </button>
+                  <button
+                    onClick={() => {
+                      soundEngine.playSfx('click');
+                      updateTrainingOpt({ showFrameData: !trainingOpts.showFrameData });
+                    }}
+                    className={`px-2 py-1 rounded border text-[10px] font-bold whitespace-nowrap ${
+                      trainingOpts.showFrameData
+                        ? 'bg-sky-600/30 border-sky-400 text-sky-200'
+                        : 'bg-slate-900 border-slate-700 text-slate-300'
+                    }`}
+                  >
+                    Frame Data
+                  </button>
+                  <select
+                    value={trainingOpts.dummyBehavior}
+                    onChange={(e) =>
+                      updateTrainingOpt({ dummyBehavior: e.target.value as TrainingDummyBehavior })
+                    }
+                    className="px-1.5 py-1 rounded bg-[#0B0D14] border border-slate-700 text-[10px] font-semibold text-slate-200 outline-none"
+                    title="Hành vi Dummy"
+                  >
+                    <option value="idle">Dummy: Đứng yên</option>
+                    <option value="stand_block">Dummy: Tự đỡ đòn</option>
+                    <option value="auto_jump">Dummy: Tự nhảy</option>
+                    <option value="strafe">Dummy: Di chuyển</option>
+                    <option value="attack_spam">Dummy: Đánh liên tục</option>
+                    <option value="ai_normal">Dummy: AI Thường</option>
+                    <option value="ai_expert">Dummy: AI Cao thủ</option>
+                  </select>
+                  <label className="flex items-center gap-1 px-1.5 py-0.5 text-[10px] text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={trainingOpts.autoRegenHp}
+                      onChange={(e) => updateTrainingOpt({ autoRegenHp: e.target.checked })}
+                    />
+                    Tự hồi HP
+                  </label>
+                  <label className="flex items-center gap-1 px-1.5 py-0.5 text-[10px] text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={trainingOpts.infiniteRage}
+                      onChange={(e) => updateTrainingOpt({ infiniteRage: e.target.checked })}
+                    />
+                    Vô hạn Nộ
+                  </label>
+                  <label className="flex items-center gap-1 px-1.5 py-0.5 text-[10px] text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={trainingOpts.noCooldowns}
+                      onChange={(e) => updateTrainingOpt({ noCooldowns: e.target.checked })}
+                    />
+                    0 CD
+                  </label>
+                </div>
+              )}
+              {hud.mode === 'practice' && trainingOpts.showFrameData && hud.frameData && (
+                <div className="pointer-events-none fixed bottom-3 left-3 z-20 bg-[#0B0D14]/90 border border-sky-500/40 rounded-lg px-2.5 py-1.5 text-[10px] font-mono-num text-slate-200 shadow-lg space-y-0.5 hidden sm:block">
+                  <div className="font-bold text-sky-300 uppercase tracking-wider flex items-center justify-between gap-3">
+                    <span>{hud.frameData.lastMoveName}</span>
+                    <span className="text-amber-300">{hud.frameData.lastMoveDamage > 0 ? `${hud.frameData.lastMoveDamage} DMG` : `${hud.frameData.distancePx}px`}</span>
+                  </div>
+                  <div className="flex items-center gap-2 text-slate-300">
+                    <span>S:{hud.frameData.startupFrames}f</span>
+                    <span>A:{hud.frameData.activeFrames}f</span>
+                    <span>R:{hud.frameData.recoveryFrames}f</span>
+                    <span className={hud.frameData.frameAdvantage >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
+                      Adv:{hud.frameData.frameAdvantage >= 0 ? `+${hud.frameData.frameAdvantage}` : hud.frameData.frameAdvantage}
+                    </span>
+                    <span className="text-slate-400">
+                      Box:{hud.frameData.activeHitboxCount}
+                    </span>
+                  </div>
+                </div>
+              )}
+          </>
+        );
+
+        const fpsPingRow = ((isOnline || settings.showFps) && (
+                <div className="flex items-center justify-center gap-1 flex-wrap">
+                  {isOnline && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playSfx('click');
+                        setShowPingModal((prev) => !prev);
+                      }}
+                      title="Nhấn hoặc bấm Tab để xem ping của tất cả người chơi"
+                      className={`pointer-events-auto flex items-center gap-1 px-1.5 py-0.5 rounded border font-mono-num font-bold whitespace-nowrap transition-colors hover:brightness-110 ${
+                        compactHud ? 'text-[9px]' : 'text-[10px] px-2'
+                      } ${
+                        !onlineConn.connected
+                          ? 'bg-red-950/85 border-red-500/40 text-red-300'
+                          : pingChipTone(onlineConn.pingMs)
+                      }`}
+                    >
+                      {onlineConn.connected ? (
+                        <Wifi className="w-2.5 h-2.5" />
+                      ) : (
+                        <WifiOff className="w-2.5 h-2.5" />
+                      )}
+                      {onlineConn.connected
+                        ? `Server ${onlineConn.pingMs ?? '--'}ms`
+                        : 'RECONNECTING'}
+                    </button>
+                  )}
+                  {isOnlineGuest && hud.netcodeStats && (
+                    <div
+                      title="Rollback Netcode: số lần sửa lệch / khung dự đoán"
+                      className={`px-1.5 py-0.5 rounded border border-indigo-500/40 bg-indigo-950/70 text-indigo-200 font-mono-num font-bold whitespace-nowrap ${
+                        compactHud ? 'text-[9px]' : 'text-[10px] px-2'
+                      }`}
+                    >
+                      RB:{hud.netcodeStats.rollbacks} · P:{hud.netcodeStats.predictedFrames}f
+                    </div>
+                  )}
+                  {settings.showFps && (
+                    <div
+                      className={`px-1.5 py-0.5 rounded border font-mono-num font-bold whitespace-nowrap ${
+                        compactHud ? 'text-[9px]' : 'text-[10px] px-2'
+                      } ${
+                        fps >= 50
+                          ? 'bg-slate-900/90 border-emerald-500/40 text-emerald-300'
+                          : fps >= 30
+                            ? 'bg-slate-900/90 border-amber-500/40 text-amber-300'
+                            : 'bg-slate-900/90 border-rose-500/40 text-rose-300'
+                      }`}
+                    >
+                      {fps} FPS
+                    </div>
+                  )}
+                </div>
+              ));
+
+        const badgeRow = (
+          <>
+              {isOnlineSpectator && (
+                <div className="px-2 py-0.5 rounded bg-sky-950/90 border border-sky-400/70 text-[9px] sm:text-[10px] font-bold text-sky-200 whitespace-nowrap">
+                  KHÁN GIẢ LIVE
+                </div>
+              )}
+              {hud.onlineQueueMode && isOnline && (
+                <div
+                  className={`px-2 py-0.5 rounded border text-[9px] sm:text-[10px] font-bold whitespace-nowrap ${
+                    hud.onlineQueueMode === 'ranked'
+                      ? 'bg-amber-950/90 border-amber-400/70 text-amber-200'
+                      : 'bg-slate-900/90 border-slate-600 text-slate-300'
+                  }`}
+                >
+                  {hud.onlineQueueMode === 'ranked' ? 'RANKED' : 'UNRANKED'}
+                </div>
+              )}
+              {finisherNotice && (
+                <div className="px-2 py-0.5 rounded bg-fuchsia-950/90 border border-fuchsia-400/70 text-[10px] font-bold text-fuchsia-200 whitespace-nowrap animate-pulse">
+                  {finisherNotice}
+                </div>
+              )}
+              {(hud.mode === 'boss' || hud.raidState?.isCoopRaid) && (
+                <div className="px-1.5 py-0.5 rounded bg-orange-950/90 border border-orange-400/70 text-[9px] sm:text-[10px] font-bold text-orange-200 whitespace-nowrap">
+                  {hud.raidState?.isCoopRaid
+                    ? `CO-OP BOSS · x${hud.raidState.coopDifficultyMult ?? 2} (${hud.raidState.coopPlayerCount ?? 2}P)`
+                    : 'BOSS · x2 HP/DMG'}
+                </div>
+              )}
+          </>
+        );
+
+        const controlRow = (
+              <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-1 mt-0.5">
+                <button
+                  onClick={togglePause}
+                  className={`rounded bg-slate-900/85 hover:bg-slate-800 border border-slate-700 text-slate-300 flex items-center justify-center ${
+                    compactHud ? 'w-7 h-7 sm:w-8 sm:h-8' : 'p-1.5'
+                  }`}
+                  title="Tạm dừng (ESC)"
+                >
+                  <Pause className={compactHud ? 'w-3.5 h-3.5' : 'w-3.5 h-3.5'} />
+                </button>
+                {isOnline && (
+                  <button
+                    onClick={() => {
+                      soundEngine.playSfx('click');
+                      setChatOpen((prev) => !prev);
+                    }}
+                    className={`relative rounded border transition-colors flex items-center justify-center ${
+                      compactHud ? 'w-7 h-7 sm:w-8 sm:h-8' : 'p-1.5'
+                    } ${
+                      chatOpen
+                        ? 'bg-emerald-500/25 border-emerald-400 text-emerald-300'
+                        : 'bg-slate-900/85 hover:bg-slate-800 border-slate-700 text-slate-300'
+                    }`}
+                    title="Chat phòng (T)"
+                  >
+                    <MessageSquare className="w-3.5 h-3.5" />
+                    {unreadChat > 0 && !chatOpen && (
+                      <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white font-mono-num text-[9px] font-extrabold flex items-center justify-center">
+                        {unreadChat > 9 ? '9+' : unreadChat}
+                      </span>
+                    )}
+                  </button>
+                )}
+                <button
+                  onClick={() => setShowTouchControls((prev) => !prev)}
+                  className={`rounded border transition-colors flex items-center justify-center ${
+                    compactHud ? 'w-7 h-7 sm:w-8 sm:h-8' : 'p-1.5'
+                  } ${
+                    showTouchControls
+                      ? 'bg-sky-500/25 border-sky-400 text-sky-300'
+                      : 'bg-slate-900/85 hover:bg-slate-800 border-slate-700 text-slate-400'
+                  }`}
+                  title="Bật/Tắt nút bấm Mobile"
+                >
+                  <Gamepad2 className={compactHud ? 'w-3.5 h-3.5' : 'w-3.5 h-3.5'} />
+                </button>
+                {showTouchControls && !editingTouchLayout && (
+                  <button
+                    onClick={openTouchEditor}
+                    className={`rounded border bg-slate-900/85 hover:bg-slate-800 border-amber-500/60 text-amber-300 transition-colors flex items-center justify-center ${
+                      compactHud ? 'w-7 h-7 sm:w-8 sm:h-8' : 'p-1.5'
+                    }`}
+                    title="Tùy chỉnh vị trí & kích cỡ nút bấm"
+                  >
+                    <SlidersHorizontal className={compactHud ? 'w-3.5 h-3.5' : 'w-3.5 h-3.5'} />
+                  </button>
+                )}
+                {showTouchControls && config.mode === 'local_1v1' && (
+                  <button
+                    onClick={() => setTouchPlayer((p) => (p === 0 ? 1 : 0))}
+                    className={`px-2 h-7 sm:h-8 rounded border text-[10px] font-bold ${
+                      touchPlayer === 0
+                        ? 'bg-red-600/30 border-red-400 text-red-200'
+                        : 'bg-blue-600/30 border-blue-400 text-blue-200'
+                    }`}
+                  >
+                    {touchPlayer === 0 ? 'P1' : 'P2'}
+                  </button>
+                )}
+              </div>
+        );
+
+        return (
         <div
           className={`pointer-events-none fixed inset-x-0 top-0 z-20 mx-auto transition-opacity ${
             compactHud
@@ -660,7 +1171,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                       if (roundsNeeded > 6) {
                         return (
                           <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/50 text-amber-300 font-mono-num text-[10px] font-bold">
-                            ★ {hud.p1.roundsWon}/{roundsNeeded}
+                            <Star className="w-2.5 h-2.5" /> {hud.p1.roundsWon}/{roundsNeeded}
                           </span>
                         );
                       }
@@ -792,7 +1303,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                         <div className="flex items-center justify-between gap-1 text-slate-200 truncate">
                           <span className="truncate font-semibold">
                             {tm.playerName || tm.name}
-                            {isMe ? ' ★' : ''}
+                            {isMe ? <Star className="w-2.5 h-2.5 ml-0.5" /> : null}
                           </span>
                           <span className="flex items-center gap-1 shrink-0">
                             {isOnline && (() => {
@@ -817,204 +1328,29 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                   })}
                 </div>
               )}
+              {slimHud && (
+                <div className="relative flex flex-wrap items-center gap-1 pt-0.5">
+                  {fpsPingRow}
+                  {badgeRow}
+                  {practiceTools}
+                </div>
+              )}
             </div>
 
             {/* CENTER SCOREBOARD, TIMER & WEATHER */}
-            <div className="flex flex-col items-center gap-0.5 sm:gap-1 shrink-0">
-              <div
-                className={`bg-[#141824]/95 border-slate-700 rounded-lg text-center shadow-lg ${
-                  compactHud
-                    ? 'border px-2 py-0.5 min-w-[58px] sm:min-w-[74px]'
-                    : 'border-2 px-3 py-1.5 min-w-[92px]'
-                }`}
-              >
-                <div className={`uppercase tracking-wider ${hud.mode === 'practice' ? 'text-emerald-400 font-bold' : 'text-slate-400'} ${compactHud ? 'text-[8px] sm:text-[9px]' : 'text-[10px]'}`}>
-                  {hud.mode === 'practice' ? 'LUYỆN TẬP' : `R${hud.currentRound}/${hud.totalRounds}`}
-                </div>
-                <div
-                  className={`font-mono-num font-extrabold text-white leading-none my-0.5 ${
-                    compactHud ? 'text-base sm:text-xl' : 'text-2xl md:text-3xl'
-                  }`}
-                >
-                  {hud.timeRemaining < 0 ? '∞' : Math.ceil(hud.timeRemaining)}
-                </div>
-                {hud.mode === 'practice' ? (
-                  <div className="pt-0.5 mt-0.5 border-t border-slate-700/80 text-[9px] sm:text-[10px] font-bold text-emerald-300">
-                    COMBO LAB
-                  </div>
-                ) : (
-                  <div
-                    className={`flex items-center justify-center gap-1 pt-0.5 mt-0.5 border-t border-slate-700/80 font-mono-num font-extrabold leading-none ${
-                      compactHud ? 'text-[11px] sm:text-xs' : 'text-sm md:text-base pt-1 mt-1 gap-1.5'
-                    }`}
-                  >
-                    <span className="text-red-400">{hud.p1.roundsWon}</span>
-                    <span className="text-slate-500 text-[10px]">-</span>
-                    <span className="text-blue-400">{hud.p2.roundsWon}</span>
-                  </div>
-                )}
-              </div>
-              {hud.mode !== 'practice' && (
-                <div
-                  className={`flex items-center gap-1 rounded bg-slate-900/85 border border-slate-700 font-medium whitespace-nowrap ${
-                    compactHud ? 'px-1.5 py-0 text-[9px]' : 'px-2 py-0.5 text-[10px]'
-                  }`}
-                >
-                  <Cloud className={compactHud ? 'w-2.5 h-2.5' : 'w-3 h-3'} style={{ color: weatherMeta.color }} />
-                  <span style={{ color: weatherMeta.color }}>{weatherMeta.name}</span>
-                </div>
+            <div className="relative flex flex-col items-center gap-0.5 sm:gap-1 shrink-0">
+              {slimHud ? (
+                slimCard
+              ) : (
+                <>
+                  {classicCard}
+                  {weatherChip}
+                  {practiceTools}
+                  {fpsPingRow}
+                  {badgeRow}
+                  {controlRow}
+                </>
               )}
-              {hud.mode === 'practice' && (
-                <div className="pointer-events-auto flex items-center gap-1 flex-wrap justify-center">
-                  <button
-                    onClick={() => {
-                      soundEngine.playSfx('click');
-                      engineRef.current?.resetPracticeDummy();
-                    }}
-                    className="px-2 py-1 rounded bg-emerald-950/90 hover:bg-emerald-900 border border-emerald-500/60 text-emerald-200 text-[10px] font-bold flex items-center gap-1 whitespace-nowrap"
-                    title="Đặt lại Dummy 4.000 HP về vị trí tập"
-                  >
-                    <RotateCcw className="w-3 h-3" />
-                    Reset Dummy
-                  </button>
-                  <button
-                    onClick={() => {
-                      soundEngine.playSfx('rage');
-                      engineRef.current?.fillPracticeRage();
-                    }}
-                    className="px-2 py-1 rounded bg-amber-950/90 hover:bg-amber-900 border border-amber-500/60 text-amber-200 text-[10px] font-bold flex items-center gap-1 whitespace-nowrap"
-                    title="Làm đầy 100% Nộ và hồi toàn bộ chiêu"
-                  >
-                    <Zap className="w-3 h-3" />
-                    Max Nộ / 0 CD
-                  </button>
-                </div>
-              )}
-              {(isOnline || settings.showFps) && (
-                <div className="flex items-center justify-center gap-1 flex-wrap">
-                  {isOnline && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        soundEngine.playSfx('click');
-                        setShowPingModal((prev) => !prev);
-                      }}
-                      title="Nhấn hoặc bấm Tab để xem ping của tất cả người chơi"
-                      className={`pointer-events-auto flex items-center gap-1 px-1.5 py-0.5 rounded border font-mono-num font-bold whitespace-nowrap transition-colors hover:brightness-110 ${
-                        compactHud ? 'text-[9px]' : 'text-[10px] px-2'
-                      } ${
-                        !onlineConn.connected
-                          ? 'bg-red-950/85 border-red-500/40 text-red-300'
-                          : pingChipTone(onlineConn.pingMs)
-                      }`}
-                    >
-                      {onlineConn.connected ? (
-                        <Wifi className="w-2.5 h-2.5" />
-                      ) : (
-                        <WifiOff className="w-2.5 h-2.5" />
-                      )}
-                      {onlineConn.connected
-                        ? `Server ${onlineConn.pingMs ?? '--'}ms`
-                        : 'RECONNECTING'}
-                    </button>
-                  )}
-                  {settings.showFps && (
-                    <div
-                      className={`px-1.5 py-0.5 rounded border font-mono-num font-bold whitespace-nowrap ${
-                        compactHud ? 'text-[9px]' : 'text-[10px] px-2'
-                      } ${
-                        fps >= 50
-                          ? 'bg-slate-900/90 border-emerald-500/40 text-emerald-300'
-                          : fps >= 30
-                            ? 'bg-slate-900/90 border-amber-500/40 text-amber-300'
-                            : 'bg-slate-900/90 border-rose-500/40 text-rose-300'
-                      }`}
-                    >
-                      {fps} FPS
-                    </div>
-                  )}
-                </div>
-              )}
-              {isOnlineSpectator && (
-                <div className="px-2 py-0.5 rounded bg-sky-950/90 border border-sky-400/70 text-[9px] sm:text-[10px] font-bold text-sky-200 whitespace-nowrap">
-                  KHÁN GIẢ LIVE
-                </div>
-              )}
-              {hud.mode === 'boss' && (
-                <div className="px-1.5 py-0.5 rounded bg-orange-950/90 border border-orange-400/70 text-[9px] sm:text-[10px] font-bold text-orange-200 whitespace-nowrap">
-                  BOSS · x2 HP/DMG
-                </div>
-              )}
-              <div className="pointer-events-auto flex items-center gap-1 mt-0.5">
-                <button
-                  onClick={togglePause}
-                  className={`rounded bg-slate-900/85 hover:bg-slate-800 border border-slate-700 text-slate-300 flex items-center justify-center ${
-                    compactHud ? 'w-7 h-7 sm:w-8 sm:h-8' : 'p-1.5'
-                  }`}
-                  title="Tạm dừng (ESC)"
-                >
-                  <Pause className={compactHud ? 'w-3.5 h-3.5' : 'w-3.5 h-3.5'} />
-                </button>
-                {isOnline && (
-                  <button
-                    onClick={() => {
-                      soundEngine.playSfx('click');
-                      setChatOpen((prev) => !prev);
-                    }}
-                    className={`relative rounded border transition-colors flex items-center justify-center ${
-                      compactHud ? 'w-7 h-7 sm:w-8 sm:h-8' : 'p-1.5'
-                    } ${
-                      chatOpen
-                        ? 'bg-emerald-500/25 border-emerald-400 text-emerald-300'
-                        : 'bg-slate-900/85 hover:bg-slate-800 border-slate-700 text-slate-300'
-                    }`}
-                    title="Chat phòng (T)"
-                  >
-                    <MessageSquare className="w-3.5 h-3.5" />
-                    {unreadChat > 0 && !chatOpen && (
-                      <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white font-mono-num text-[9px] font-extrabold flex items-center justify-center">
-                        {unreadChat > 9 ? '9+' : unreadChat}
-                      </span>
-                    )}
-                  </button>
-                )}
-                <button
-                  onClick={() => setShowTouchControls((prev) => !prev)}
-                  className={`rounded border transition-colors flex items-center justify-center ${
-                    compactHud ? 'w-7 h-7 sm:w-8 sm:h-8' : 'p-1.5'
-                  } ${
-                    showTouchControls
-                      ? 'bg-sky-500/25 border-sky-400 text-sky-300'
-                      : 'bg-slate-900/85 hover:bg-slate-800 border-slate-700 text-slate-400'
-                  }`}
-                  title="Bật/Tắt nút bấm Mobile"
-                >
-                  <Gamepad2 className={compactHud ? 'w-3.5 h-3.5' : 'w-3.5 h-3.5'} />
-                </button>
-                {showTouchControls && !editingTouchLayout && (
-                  <button
-                    onClick={openTouchEditor}
-                    className={`rounded border bg-slate-900/85 hover:bg-slate-800 border-amber-500/60 text-amber-300 transition-colors flex items-center justify-center ${
-                      compactHud ? 'w-7 h-7 sm:w-8 sm:h-8' : 'p-1.5'
-                    }`}
-                    title="Tùy chỉnh vị trí & kích cỡ nút bấm"
-                  >
-                    <SlidersHorizontal className={compactHud ? 'w-3.5 h-3.5' : 'w-3.5 h-3.5'} />
-                  </button>
-                )}
-                {showTouchControls && config.mode === 'local_1v1' && (
-                  <button
-                    onClick={() => setTouchPlayer((p) => (p === 0 ? 1 : 0))}
-                    className={`px-2 h-7 sm:h-8 rounded border text-[10px] font-bold ${
-                      touchPlayer === 0
-                        ? 'bg-red-600/30 border-red-400 text-red-200'
-                        : 'bg-blue-600/30 border-blue-400 text-blue-200'
-                    }`}
-                  >
-                    {touchPlayer === 0 ? 'P1' : 'P2'}
-                  </button>
-                )}
-              </div>
             </div>
 
             {/* PLAYER 2 BAR */}
@@ -1030,7 +1366,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                       if (roundsNeeded > 6) {
                         return (
                           <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/50 text-amber-300 font-mono-num text-[10px] font-bold">
-                            ★ {hud.p2.roundsWon}/{roundsNeeded}
+                            <Star className="w-2.5 h-2.5" /> {hud.p2.roundsWon}/{roundsNeeded}
                           </span>
                         );
                       }
@@ -1207,7 +1543,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                         <div className="flex items-center justify-between gap-1 text-slate-200 truncate">
                           <span className="truncate font-semibold">
                             {tm.playerName || tm.name}
-                            {isMe ? ' ★' : ''}
+                            {isMe ? <Star className="w-2.5 h-2.5 ml-0.5" /> : null}
                           </span>
                           <span className="flex items-center gap-1 shrink-0">
                             {isOnline && (() => {
@@ -1232,11 +1568,125 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                   })}
                 </div>
               )}
+              {slimHud && (
+                <div className="flex justify-end">{controlRow}</div>
+              )}
             </div>
           </div>
 
           {/* Boss 4-Phase & Co-op Raid Status + Dodge Telegraph Banner */}
-          {hud.raidState?.isRaidOrBoss && (
+          {hud.raidState?.isRaidOrBoss && slimHud && (() => {
+            const rs = hud.raidState!;
+            const tele =
+              rs.activeTelegraph && rs.activeTelegraph.label && rs.activeTelegraph.label.trim().length > 0
+                ? rs.activeTelegraph
+                : null;
+            const chip = compactHud ? 'px-1 py-0 text-[9px]' : 'px-1.5 py-0.5 text-[10px]';
+            return (
+              <div className="mt-1 flex flex-col items-center gap-1">
+                {/* Một thanh ngang: pha · enrage · mục tiêu · trạng thái co-op */}
+                <div
+                  ref={raidHudRef}
+                  className={`${raidHudFaded ? 'opacity-25' : 'opacity-100'} transition-opacity duration-200 inline-flex max-w-full items-center gap-1.5 whitespace-nowrap overflow-hidden rounded-full bg-[#0E1320]/90 border shadow-lg ${
+                    compactHud ? 'px-2 py-0.5 text-[9px]' : 'px-2.5 py-0.5 text-[10px] sm:text-xs'
+                  }`}
+                  style={{ borderColor: `${rs.phaseColor}88` }}
+                >
+                  <span
+                    className="px-1.5 rounded font-mono-num font-extrabold uppercase text-slate-950 shrink-0"
+                    style={{ backgroundColor: rs.phaseColor }}
+                    title={`Pha ${rs.phase}/4: ${rs.phaseName}`}
+                  >
+                    P{rs.phase}/4
+                  </span>
+                  <span className="font-bold text-white truncate max-w-[120px] hidden sm:inline">{rs.phaseName}</span>
+                  <span
+                    title="Thời gian đến Cuồng Nộ (Enrage)"
+                    className={`flex items-center gap-0.5 font-mono-num font-bold shrink-0 ${
+                      rs.isEnraged
+                        ? 'text-rose-400 animate-pulse'
+                        : rs.enrageRemaining <= 30
+                          ? 'text-amber-300'
+                          : 'text-slate-300'
+                    }`}
+                  >
+                    <Timer className="w-3 h-3" />
+                    {rs.isEnraged ? 'ENRAGE!' : `${Math.max(0, Math.ceil(rs.enrageRemaining))}s`}
+                  </span>
+                  {rs.isCoopRaid && (
+                    <>
+                      <span
+                        title={`Boss đang nhắm: ${rs.aggroTargetName}`}
+                        className="flex items-center gap-0.5 text-rose-300 font-semibold min-w-0"
+                      >
+                        <Crosshair className="w-3 h-3 shrink-0" />
+                        <strong className="text-white truncate max-w-[72px]">{rs.aggroTargetName}</strong>
+                      </span>
+                      {rs.pillarsRemaining > 0 && (
+                        <span
+                          title="Phá các Trụ trước khi hết giờ"
+                          className={`${chip} shrink-0 rounded bg-fuchsia-950/90 border border-fuchsia-400/70 text-fuchsia-200 font-bold font-mono-num animate-pulse`}
+                        >
+                          Trụ {rs.pillarsRemaining} · {Math.ceil(rs.pillarCountdown)}s
+                        </span>
+                      )}
+                      {rs.markedTargetName && (
+                        <span
+                          title={`Chắn đòn cho ${rs.markedTargetName}`}
+                          className={`${chip} shrink-0 rounded bg-amber-950/90 border border-amber-400/70 text-amber-200 font-bold font-mono-num`}
+                        >
+                          Chắn {rs.markedTargetName} · {Math.ceil(rs.markedCountdown)}s
+                        </span>
+                      )}
+                      {rs.downedCount > 0 && (
+                        <span
+                          title="Đứng gần đồng đội ngã để cứu"
+                          className={`${chip} shrink-0 rounded bg-emerald-950/90 border border-emerald-400/70 text-emerald-200 font-bold flex items-center gap-0.5`}
+                        >
+                          <Shield className="w-3 h-3" />
+                          Cứu {rs.downedCount}
+                        </span>
+                      )}
+                      <span
+                        title={`Chết: ${rs.teamDeaths} · Hồi sinh còn: ${rs.revivesRemaining}`}
+                        className="flex items-center gap-0.5 font-mono-num text-slate-300 shrink-0"
+                      >
+                        <Skull className="w-3 h-3 text-slate-400" />
+                        {rs.teamDeaths}·{rs.revivesRemaining}
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                {/* Telegraph: một dòng mỏng, luôn rõ nét (không tự mờ) */}
+                {tele && (
+                  <div
+                    className="relative max-w-sm w-full overflow-hidden px-2.5 py-0.5 rounded-lg bg-[#140B1A]/95 border-2 shadow-xl animate-pulse"
+                    style={{ borderColor: tele.color }}
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[10px] sm:text-xs font-extrabold uppercase tracking-wide text-white pb-0.5">
+                      <span className="flex items-center gap-1 min-w-0">
+                        <AlertTriangle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                        <span className="truncate">NÉ: {tele.label}</span>
+                      </span>
+                      <span className="font-mono-num text-amber-300 shrink-0">
+                        {Math.max(0, tele.remaining).toFixed(1)}s
+                      </span>
+                    </div>
+                    <div
+                      className="absolute left-0 bottom-0 h-[3px] transition-all"
+                      style={{
+                        backgroundColor: tele.color,
+                        width: `${Math.max(0, Math.min(100, (tele.remaining / Math.max(0.1, tele.duration)) * 100))}%`,
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
+          {hud.raidState?.isRaidOrBoss && !slimHud && (
             <div className="mt-1.5 flex flex-col items-center gap-1">
               <div
                 className="flex flex-wrap items-center justify-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#0E1320]/90 border text-[10px] sm:text-xs shadow-lg"
@@ -1266,6 +1716,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 </span>
                 {hud.raidState.isCoopRaid && (
                   <>
+                    <span className="text-slate-600">·</span>
+                    <span className="px-1.5 py-0.5 rounded bg-orange-950/90 border border-orange-400/70 text-orange-200 font-bold">
+                      Độ khó x{hud.raidState.coopDifficultyMult ?? 2} ({hud.raidState.coopPlayerCount ?? 2} người)
+                    </span>
                     <span className="text-slate-600">·</span>
                     <span className="text-rose-300 font-semibold">
                       Mục tiêu: <strong className="text-white">{hud.raidState.aggroTargetName}</strong>
@@ -1360,7 +1814,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* Center Round / KO Banner */}
       {hud?.roundBanner && (
@@ -1710,6 +2165,47 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                   Đồ họa: {settings.graphicsQuality.toUpperCase()}
                 </button>
               </div>
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  onClick={() => {
+                    soundEngine.playSfx('click');
+                    onUpdateSettings({ ...settings, hudStyle: slimHud ? 'classic' : 'compact' });
+                  }}
+                  className={`py-2.5 min-h-[44px] rounded-lg border text-[11px] font-semibold transition-colors ${
+                    slimHud
+                      ? 'bg-sky-500/20 border-sky-400 text-sky-200'
+                      : 'bg-[#0F131F] border-slate-700 text-slate-300'
+                  }`}
+                >
+                  HUD: {slimHud ? 'Gọn' : 'Cổ điển'}
+                </button>
+                <button
+                  onClick={() => {
+                    soundEngine.playSfx('click');
+                    onUpdateSettings({ ...settings, showWeatherChip: !showWeatherChip });
+                  }}
+                  className={`py-2.5 min-h-[44px] rounded-lg border text-[11px] font-semibold transition-colors ${
+                    showWeatherChip
+                      ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
+                      : 'bg-[#0F131F] border-slate-700 text-slate-300'
+                  }`}
+                >
+                  Thời tiết: {showWeatherChip ? 'Hiện' : 'Ẩn'}
+                </button>
+                <button
+                  onClick={() => {
+                    soundEngine.playSfx('click');
+                    onUpdateSettings({ ...settings, hudAutoFade: !hudAutoFadeOn });
+                  }}
+                  className={`py-2.5 min-h-[44px] rounded-lg border text-[11px] font-semibold transition-colors ${
+                    hudAutoFadeOn
+                      ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
+                      : 'bg-[#0F131F] border-slate-700 text-slate-300'
+                  }`}
+                >
+                  Tự mờ: {hudAutoFadeOn ? 'Bật' : 'Tắt'}
+                </button>
+              </div>
               {!isOnline && (
                 <button
                   onClick={() => {
@@ -1743,10 +2239,47 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       )}
 
       {/* Post-Match Victory / Defeat Summary Modal */}
-      {matchResult && (
-        <div className="fixed inset-0 z-30 bg-black/80 flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-[#141824] border border-slate-700 rounded-2xl p-4 sm:p-6 md:p-8 w-full max-w-2xl max-h-[92dvh] overflow-y-auto space-y-4 sm:space-y-6">
+      {matchResult && (() => {
+        const localWon =
+          !isOnlineSpectator &&
+          (matchResult.winnerTeam ??
+            (matchResult.winner === 'p1' ? 0 : matchResult.winner === 'p2' ? 1 : 'draw')) === localTeam;
+        const victoryCosmetic = localWon ? getCosmeticById(config.p1VictoryEffect) : undefined;
+        return (
+        <div
+          className="fixed inset-0 z-30 bg-black/80 flex items-center justify-center p-3 sm:p-4"
+          style={
+            victoryCosmetic
+              ? {
+                  background: `radial-gradient(circle at center, ${victoryCosmetic.primaryColor}33 0%, rgba(0,0,0,0.88) 70%)`,
+                }
+              : undefined
+          }
+        >
+          <div
+            className="bg-[#141824] border rounded-2xl p-4 sm:p-6 md:p-8 w-full max-w-2xl max-h-[92dvh] overflow-y-auto space-y-4 sm:space-y-6"
+            style={
+              victoryCosmetic
+                ? {
+                    borderColor: victoryCosmetic.primaryColor,
+                    boxShadow: `0 0 42px ${victoryCosmetic.primaryColor}45`,
+                  }
+                : { borderColor: '#334155' }
+            }
+          >
             <div className="text-center space-y-1">
+              {victoryCosmetic && (
+                <div
+                  className="inline-block px-2.5 py-0.5 mb-1 rounded text-[10px] font-bold uppercase tracking-widest border"
+                  style={{
+                    color: victoryCosmetic.primaryColor,
+                    borderColor: `${victoryCosmetic.primaryColor}66`,
+                    backgroundColor: `${victoryCosmetic.primaryColor}18`,
+                  }}
+                >
+                  {victoryCosmetic.victoryKind === 'blue_lightning' ? 'Hiệu ứng thắng' : 'Hiệu ứng kết liễu'}: {victoryCosmetic.name.replace(/^Kết Liễu:\s*/i, '')}
+                </div>
+              )}
               <div className="text-xs uppercase tracking-widest text-slate-400">
                 Match Completed · {matchResult.durationSeconds}s
               </div>
@@ -1863,13 +2396,30 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               )}
               {matchResult.mode === 'vs_bot' &&
                 matchResult.winner === 'p1' &&
-                getBotWinRankPoints(matchResult.botDifficulty) > 0 && (
+                getBotWinRankPoints(matchResult.botDifficulty, matchResult.totalRounds) > 0 && (
                   <div className="text-xs font-bold text-sky-300">
-                    +{getBotWinRankPoints(matchResult.botDifficulty)} RP
+                    +{getBotWinRankPoints(matchResult.botDifficulty, matchResult.totalRounds)} RP
                     <span className="font-normal text-slate-400">
                       {' '}
-                      (Thắng Bot {String(matchResult.botDifficulty).toUpperCase()})
+                      (Thắng Bot {String(matchResult.botDifficulty).toUpperCase()} · Bo{matchResult.totalRounds ?? 3})
                     </span>
+                  </div>
+                )}
+              {(matchResult.mode === 'online_host' || matchResult.mode === 'online_guest') &&
+                matchResult.onlineQueueMode === 'ranked' &&
+                typeof matchResult.rankDelta === 'number' && (
+                  <div
+                    className={`text-xs font-bold font-mono-num ${
+                      matchResult.rankDelta >= 0 ? 'text-emerald-300' : 'text-rose-300'
+                    }`}
+                  >
+                    RANKED: {matchResult.rankDelta >= 0 ? `+${matchResult.rankDelta}` : matchResult.rankDelta} RP
+                  </div>
+                )}
+              {(matchResult.mode === 'online_host' || matchResult.mode === 'online_guest') &&
+                matchResult.onlineQueueMode === 'unranked' && (
+                  <div className="text-xs font-semibold text-slate-400">
+                    UNRANKED: Không cộng/trừ điểm RP
                   </div>
                 )}
               {matchResult.unlockedAchievements.length > 0 && (
@@ -1965,6 +2515,18 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                       </span>
                     )}
                   </button>
+                  {isOnlinePlayer && (
+                    <button
+                      type="button"
+                      disabled={finisherCooldown}
+                      onClick={triggerMyFinisher}
+                      className="px-4 py-3 bg-fuchsia-600/25 hover:bg-fuchsia-600/40 disabled:opacity-50 border border-fuchsia-400/60 text-fuchsia-200 font-display text-lg font-bold uppercase rounded-lg flex items-center justify-center gap-2"
+                      title="Cả người thắng lẫn người thua đều có thể kích hoạt hiệu ứng kết liễu!"
+                    >
+                      <Star className="w-4 h-4" />
+                      {finisherCooldown ? 'Đang kích hoạt...' : 'Hiệu ứng kết liễu'}
+                    </button>
+                  )}
                   {isOnlineHost ? (
                     <button
                       onClick={() => {
@@ -2021,7 +2583,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* Live Network & All-Players Ping Inspector (Tab or Click Ping Pill) */}
       {isOnline && showPingModal && !matchResult && (

@@ -17,6 +17,9 @@ import {
   X,
 } from 'lucide-react';
 import { getCharacterById } from '../game/characters';
+import { getCosmeticById } from '../game/cosmetics';
+import { NameplateArt } from './NameplateCard';
+import { ProfileFrameOverlay } from './ProfileFrameOverlay';
 import { getNextRankTier, getRankByPoints, getTitleById, TITLES_CATALOG } from '../game/ranks';
 import { ACHIEVEMENTS } from '../game/shopData';
 import { getSkinById, MAX_SHOWCASE_SKINS, sanitizeShowcaseSkins, SKIN_BALANCE } from '../game/skins';
@@ -131,7 +134,7 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
     if (current.includes(skinId)) {
       next = current.filter((id) => id !== skinId);
     } else if (current.length >= MAX_SHOWCASE_SKINS) {
-      setActionMsg(`Chỉ được chọn tối đa ${MAX_SHOWCASE_SKINS} skin để trưng bày trên hồ sơ.`);
+      setActionMsg(`Chỉ được chọn tối đa ${MAX_SHOWCASE_SKINS} skin để trưng bày. Hãy bấm nút × trên skin đang flex để bỏ chọn trước!`);
       return;
     } else {
       next = [...current, skinId];
@@ -142,11 +145,25 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
       onUpdateSaveData?.((prev) => ({ ...prev, showcaseSkins: next }));
       setActionMsg(
         next.length === 0
-          ? 'Đã gỡ toàn bộ skin trưng bày.'
-          : `Đã cập nhật bộ skin flex (${next.length}/${MAX_SHOWCASE_SKINS}).`
+          ? 'Đã gỡ toàn bộ skin flex.'
+          : current.includes(skinId)
+            ? `Đã bỏ chọn skin flex (${next.length}/${MAX_SHOWCASE_SKINS}).`
+            : `Đã cập nhật bộ skin flex (${next.length}/${MAX_SHOWCASE_SKINS}).`
       );
     } else {
       setActionMsg(res.error || 'Không thể cập nhật skin trưng bày.');
+    }
+  };
+
+  const handleClearShowcaseSkins = async () => {
+    if (!profile || !isSelf) return;
+    const res = await socialClient.updateProfileSettings({ showcaseSkins: [] });
+    if (res.ok && res.publicProfile) {
+      setProfile(res.publicProfile);
+      onUpdateSaveData?.((prev) => ({ ...prev, showcaseSkins: [] }));
+      setActionMsg('Đã bỏ chọn toàn bộ skin flex để bạn chọn skin khác!');
+    } else {
+      setActionMsg(res.error || 'Không thể gỡ skin trưng bày.');
     }
   };
 
@@ -159,7 +176,7 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
     if (res.ok && res.comboClip) {
       setActiveClip(res.comboClip);
     } else {
-      setActionMsg(res.error || 'Trận đấu này chưa có clip Best Combo.');
+      setActionMsg(res.error || 'Trận đấu này chưa có clip gần K.O.');
     }
   };
 
@@ -174,6 +191,12 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
   const nextTier = isSelf || profile ? getNextRankTier(displayedRankPoints) : null;
   const titleDef = getTitleById(profile?.equippedTitle);
   const favChar = profile?.favoriteChar ? getCharacterById(profile.favoriteChar.charId) : null;
+  const equippedFrame = getCosmeticById(
+    isSelf ? (saveData.equippedProfileFrame ?? profile?.equippedProfileFrame) : profile?.equippedProfileFrame
+  );
+  const equippedNameplate = getCosmeticById(
+    isSelf ? (saveData.equippedNameplate ?? profile?.equippedNameplate) : profile?.equippedNameplate
+  );
 
   const formatRaidMs = (ms: number | null) => {
     if (!ms || ms <= 0) return 'Chưa có';
@@ -185,29 +208,100 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-3 sm:p-5">
-      <div className="relative w-full max-w-2xl max-h-[92dvh] overflow-y-auto rounded-2xl border border-white/15 bg-[#0F131F] shadow-2xl">
-        {/* Header */}
-        <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-white/10 bg-[#0F131F]/95 px-4 sm:px-6 py-4 backdrop-blur-md">
+      <div
+        className={`relative flex flex-col w-full max-w-2xl max-h-[92dvh] overflow-hidden rounded-2xl border bg-[#0F131F] shadow-2xl ${
+          equippedFrame?.frameClass || 'border-white/15'
+        }`}
+      >
+        {/* Overlay sits above header + body (pointer-events-none) so duck & jungle vine frame drape over the header cleanly */}
+        <ProfileFrameOverlay effect={equippedFrame?.discordEffect} zIndexClass="z-[25]" />
+
+        {/* Fixed top header (flush to top edge, zero gap!) */}
+        <div className="relative z-10 shrink-0 border-b border-white/10 bg-[#0F131F]/95 px-4 sm:px-6 pt-3.5 pb-4 overflow-hidden">
+          {equippedNameplate?.nameplateStyle && (
+            <NameplateArt style={equippedNameplate.nameplateStyle} className="opacity-85" />
+          )}
+          <div className="relative z-[1] flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <RankBadgeCanvas points={displayedRankPoints} size={46} animate />
             <div className="min-w-0">
+              {equippedFrame?.frameBadge && (
+                <div className="mb-1">
+                  <span
+                    className="inline-block px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-widest border border-white/25 backdrop-blur-xs"
+                    style={{ backgroundColor: `${equippedFrame.primaryColor}28`, color: equippedFrame.primaryColor }}
+                  >
+                    Khung: {equippedFrame.frameBadge}
+                  </span>
+                </div>
+              )}
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="font-display text-xl sm:text-2xl font-extrabold uppercase tracking-wider text-white truncate">
+                <h2 className="font-display text-xl sm:text-2xl font-extrabold uppercase tracking-wider text-white truncate drop-shadow-[0_1px_3px_rgba(0,0,0,0.8)]">
                   {profile?.username || target.username || 'Hồ Sơ Người Chơi'}
                 </h2>
-                {profile && (
-                  <span
-                    className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold border"
-                    style={{
-                      color: titleDef.color,
-                      borderColor: `${titleDef.color}55`,
-                      backgroundColor: `${titleDef.color}18`,
-                    }}
-                  >
-                    <Sparkles className="w-3 h-3" />
-                    {titleDef.name}
-                  </span>
-                )}
+                {profile &&
+                  (titleDef.nameplateStyle === 'mythical_exclusive' ? (
+                    <span className="mythical-nameplate inline-flex items-center gap-1.5 rounded-lg pl-2.5 pr-9 py-1 text-[11px] font-bold tracking-wide text-slate-50 border">
+                      <svg
+                        viewBox="0 0 180 34"
+                        preserveAspectRatio="xMaxYMax slice"
+                        className="pointer-events-none absolute inset-0 w-full h-full"
+                        fill="none"
+                      >
+                        {/* Trailing vines along bottom & right edge */}
+                        <path
+                          d="M65 32 C95 20, 128 34, 152 22 C164 16, 174 22, 180 14"
+                          stroke="#68AD87"
+                          strokeWidth="1.5"
+                          strokeLinecap="round"
+                        />
+                        <path
+                          d="M148 34 C162 24, 170 10, 176 0"
+                          stroke="#7AB893"
+                          strokeWidth="1.4"
+                          strokeLinecap="round"
+                        />
+                        {/* Pointed sage leaves */}
+                        <path d="M128 32 C133 22, 145 20, 150 28 C142 32, 134 34, 128 32 Z" fill="#5E9E7B" />
+                        <path d="M152 24 C158 14, 169 12, 174 20 C166 24, 158 26, 152 24 Z" fill="#77B894" />
+                        <path d="M164 12 C166 4, 174 2, 179 8 C173 12, 168 14, 164 12 Z" fill="#4D8868" />
+                        <path d="M98 33 C102 26, 111 25, 114 31 C108 33, 102 34, 98 33 Z" fill="#4D8868" />
+                        {/* Cream-white lily & daisy blossoms */}
+                        <g transform="translate(158 15)">
+                          <circle r="4.5" fill="#FEFCE8" fillOpacity="0.92" />
+                          <circle r="2" fill="#FDE047" />
+                        </g>
+                        <g transform="translate(136 27)">
+                          <circle r="3.4" fill="#FEF9C3" fillOpacity="0.95" />
+                          <circle r="1.4" fill="#FACC15" />
+                        </g>
+                        <path d="M165 5 L173 0 L174 9 Z" fill="#FEF9C3" fillOpacity="0.9" />
+                        {/* 4-point white star sparkle + pollen dots */}
+                        <path
+                          d="M118 14 L119.3 18.7 L124 20 L119.3 21.3 L118 26 L116.7 21.3 L112 20 L116.7 18.7 Z"
+                          fill="#FFFFFF"
+                        />
+                        <circle cx="94" cy="9" r="1" fill="#FEF9C3" fillOpacity="0.85" />
+                        <circle cx="142" cy="8" r="1.1" fill="#FEF9C3" fillOpacity="0.9" />
+                        <circle cx="108" cy="24" r="0.8" fill="#DCFCE7" fillOpacity="0.8" />
+                      </svg>
+                      <span className="relative z-[1] drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)]">
+                        {titleDef.name}
+                      </span>
+                    </span>
+                  ) : (
+                    <span
+                      className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold border"
+                      style={{
+                        color: titleDef.color,
+                        borderColor: `${titleDef.color}55`,
+                        backgroundColor: `${titleDef.color}18`,
+                      }}
+                    >
+                      <Sparkles className="w-3 h-3" />
+                      {titleDef.name}
+                    </span>
+                  ))}
               </div>
               <div className="text-xs text-slate-400 flex items-center gap-2 mt-0.5">
                 <span style={{ color: rankTier.color }} className="font-bold">
@@ -224,13 +318,15 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
 
           <button
             onClick={onClose}
-            className="p-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 active:scale-90 text-slate-300 transition"
+            className="relative z-[30] p-2 rounded-lg bg-slate-900/85 hover:bg-slate-800 border border-white/15 active:scale-90 text-slate-200 transition shadow-md"
           >
             <X className="w-5 h-5" />
           </button>
+          </div>
         </div>
 
-        <div className="p-4 sm:p-6 space-y-5">
+        {/* Scrollable body underneath the fixed header */}
+        <div className="relative z-[1] flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
           {loading && (
             <div className="py-12 text-center text-sm text-slate-400">
               Đang tải hồ sơ từ máy chủ...
@@ -386,13 +482,24 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                           Skin Trưng Bày ({displayedShowcaseIds.length}/{MAX_SHOWCASE_SKINS})
                         </h3>
                         {isSelf && (
-                          <button
-                            type="button"
-                            onClick={() => setEditingShowcase((v) => !v)}
-                            className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-semibold text-white transition active:scale-95"
-                          >
-                            {editingShowcase ? 'Đóng chọn skin' : 'Chọn Skin Flex'}
-                          </button>
+                          <div className="flex items-center gap-1.5">
+                            {displayedShowcaseIds.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => void handleClearShowcaseSkins()}
+                                className="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-[11px] font-semibold text-rose-200 transition active:scale-95"
+                              >
+                                Gỡ tất cả
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setEditingShowcase((v) => !v)}
+                              className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-semibold text-white transition active:scale-95"
+                            >
+                              {editingShowcase ? 'Đóng chọn skin' : 'Chọn Skin Flex'}
+                            </button>
+                          </div>
                         )}
                       </div>
 
@@ -410,9 +517,19 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                             return (
                               <div
                                 key={sid}
-                                className="rounded-xl border bg-[#0B0D14]/85 p-2.5 flex flex-col items-center text-center gap-1.5 relative"
+                                className="rounded-xl border bg-[#0B0D14]/85 p-2.5 flex flex-col items-center text-center gap-1.5 relative group"
                                 style={{ borderColor: `${rMeta.color}66` }}
                               >
+                                {isSelf && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleToggleShowcaseSkin(sid)}
+                                    title={`Bỏ chọn ${skin.name}`}
+                                    className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-rose-500/20 hover:bg-rose-500 border border-rose-400/50 text-rose-200 hover:text-white flex items-center justify-center transition active:scale-90 z-10"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
                                 <span
                                   className="text-[9.5px] font-bold uppercase tracking-wider px-2 py-0.5 rounded border"
                                   style={{
@@ -447,7 +564,7 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                       {isSelf && editingShowcase && (
                         <div className="pt-2 border-t border-white/10 space-y-2">
                           <div className="text-[11px] text-slate-400">
-                            Chọn tối đa <b className="text-white">{MAX_SHOWCASE_SKINS}</b> skin bạn đang sở hữu để hiển thị công khai trên hồ sơ:
+                            Chọn tối đa <b className="text-white">{MAX_SHOWCASE_SKINS}</b> skin để flex (bấm lại skin đã chọn hoặc nút <b className="text-rose-300">×</b> để bỏ chọn và thay skin khác):
                           </div>
                           {saveData.ownedSkins.length === 0 ? (
                             <div className="text-xs text-slate-500 italic">
@@ -469,7 +586,7 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                                     onClick={() => void handleToggleShowcaseSkin(sid)}
                                     className={`text-left rounded-lg border p-2 transition flex items-center gap-2 ${
                                       selected
-                                        ? 'border-rose-400 bg-rose-500/15'
+                                        ? 'border-rose-400 bg-rose-500/15 hover:bg-rose-500/25'
                                         : blocked
                                           ? 'border-white/5 bg-black/25 opacity-40 cursor-not-allowed'
                                           : 'border-white/10 bg-white/[0.03] hover:bg-white/[0.08]'
@@ -483,10 +600,14 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                                         {skin.name}
                                       </div>
                                       <div className="text-[10px] text-slate-400 truncate">
-                                        {rMeta.label}
+                                        {selected ? 'Đang flex · Nhấn bỏ chọn' : rMeta.label}
                                       </div>
                                     </div>
-                                    {selected && <Check className="w-3.5 h-3.5 text-rose-300 shrink-0" />}
+                                    {selected && (
+                                      <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-rose-500/30 text-rose-200 shrink-0">
+                                        <X className="w-3 h-3" />
+                                      </span>
+                                    )}
                                   </button>
                                 );
                               })}
@@ -526,9 +647,34 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                               }`}
                             >
                               <div className="flex items-center justify-between gap-2">
-                                <span className="text-xs font-bold" style={{ color: unlocked ? t.color : '#94A3B8' }}>
-                                  {t.name}
-                                </span>
+                                {t.nameplateStyle === 'mythical_exclusive' && unlocked ? (
+                                  <span className="mythical-nameplate inline-flex items-center gap-1 rounded-md pl-2 pr-7 py-0.5 text-[11px] font-bold text-slate-50 border">
+                                    <svg
+                                      viewBox="0 0 140 28"
+                                      preserveAspectRatio="xMaxYMax slice"
+                                      className="pointer-events-none absolute inset-0 w-full h-full"
+                                      fill="none"
+                                    >
+                                      <path
+                                        d="M58 26 C84 18, 108 28, 134 14"
+                                        stroke="#68AD87"
+                                        strokeWidth="1.3"
+                                      />
+                                      <path d="M114 26 C120 18, 128 18, 134 24 Z" fill="#5E9E7B" />
+                                      <circle cx="122" cy="14" r="3.4" fill="#FEFCE8" />
+                                      <circle cx="122" cy="14" r="1.4" fill="#FDE047" />
+                                      <path
+                                        d="M96 9 L97 12 L100 13 L97 14 L96 17 L95 14 L92 13 L95 12 Z"
+                                        fill="#FFFFFF"
+                                      />
+                                    </svg>
+                                    <span className="relative z-[1]">{t.name}</span>
+                                  </span>
+                                ) : (
+                                  <span className="text-xs font-bold" style={{ color: unlocked ? t.color : '#94A3B8' }}>
+                                    {t.name}
+                                  </span>
+                                )}
                                 {equipped ? (
                                   <Check className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                                 ) : !unlocked ? (
@@ -622,14 +768,10 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                                     disabled={loadingClipId === m.id}
                                     onClick={() => void handleWatchComboClip(m.id)}
                                     className="inline-flex items-center gap-1 rounded-md border border-amber-400/40 bg-amber-500/15 hover:bg-amber-500/25 px-2 py-0.5 text-[10px] font-sans font-bold text-amber-200 transition active:scale-95 disabled:opacity-60"
-                                    title={
-                                      m.bestComboHits
-                                        ? `Xem Best Combo (${m.bestComboHits} Hits · ${m.bestComboDamage || 0} DMG)`
-                                        : 'Xem Best Combo'
-                                    }
+                                    title="Xem đoạn gần K.O. của trận đấu"
                                   >
                                     <Film className="w-3 h-3 text-amber-300" />
-                                    {loadingClipId === m.id ? 'Đang tải...' : 'Combo'}
+                                    {loadingClipId === m.id ? 'Đang tải...' : 'Xem K.O.'}
                                   </button>
                                 )}
                               </div>

@@ -94,7 +94,8 @@ export interface Projectile {
     | 'chou_crescent'
     | 'chou_mini_moon'
     | 'goku_kameha'
-    | 'goku_platform';
+    | 'goku_platform'
+    | 'ryu_granite_beam';
   gravity: number;
   bounces: number;
   piercing: boolean;

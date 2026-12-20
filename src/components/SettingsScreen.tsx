@@ -191,6 +191,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               { key: 'rageEnabled', label: 'Mặc định bật Rage Mode' },
               { key: 'weatherEffectsEnabled', label: 'Mặc định bật ảnh hưởng Thời tiết' },
               { key: 'showFps', label: 'Hiển thị FPS trong trận (FPS Counter)' },
+              { key: 'showWeatherChip', label: 'Hiện biểu tượng Thời tiết trên HUD', defaultOn: true },
+              { key: 'hudAutoFade', label: 'HUD giữa tự mờ khi nhân vật đến gần', defaultOn: true },
+              { key: 'buttonClickFx', label: 'Hiệu ứng khi bấm nút (Nhấn & sóng sáng)', defaultOn: true },
             ].map((item) => {
               const k = item.key as keyof GameSettings;
               return (
@@ -201,7 +204,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   <span>{item.label}</span>
                   <input
                     type="checkbox"
-                    checked={Boolean(settings[k])}
+                    checked={settings[k] === undefined ? Boolean(item.defaultOn) : Boolean(settings[k])}
                     onChange={(e) =>
                       onChange({ ...settings, [k]: e.target.checked })
                     }
@@ -210,6 +213,30 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 </label>
               );
             })}
+
+            <div className="pt-1 space-y-1.5">
+              <label className="text-xs text-slate-400 font-medium">
+                Kiểu HUD trong trận
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                {([
+                  { id: 'compact', label: 'Gọn (thanh ngang)' },
+                  { id: 'classic', label: 'Cổ điển (bảng lớn)' },
+                ] as { id: 'compact' | 'classic'; label: string }[]).map((opt) => (
+                  <button
+                    key={opt.id}
+                    onClick={() => onChange({ ...settings, hudStyle: opt.id })}
+                    className={`min-h-[44px] text-xs font-semibold rounded border transition-colors ${
+                      (settings.hudStyle ?? 'compact') === opt.id
+                        ? 'bg-sky-500 border-sky-400 text-slate-950 font-bold'
+                        : 'bg-[#0F131F] border-slate-800 text-slate-300 hover:border-slate-700'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
 
             <div className="pt-2 space-y-1.5">
               <label className="text-xs text-slate-400 font-medium">

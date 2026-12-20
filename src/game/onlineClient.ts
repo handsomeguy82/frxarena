@@ -5,6 +5,7 @@ import {
   MatchResult,
   NetBattleSnapshot,
   OnlineChatMessage,
+  OnlineQueueMode,
   OnlineRole,
   OnlineRoomRules,
   OnlineRoomState,
@@ -29,6 +30,13 @@ export interface OnlineConnectionSnapshot {
   unreadChatCount: number;
   latestUnreadPopup: OnlineChatMessage | null;
   error: string | null;
+  matchmaking: {
+    searching: boolean;
+    queueMode: OnlineQueueMode;
+    waitingCount: number;
+    opponentName?: string;
+    opponentRankPoints?: number;
+  };
 }
 
 export interface PeerDisconnectNotice {
@@ -78,6 +86,11 @@ class OnlineClientService {
     unreadChatCount: 0,
     latestUnreadPopup: null,
     error: null,
+    matchmaking: {
+      searching: false,
+      queueMode: 'unranked',
+      waitingCount: 0,
+    },
   };
   private playerToken: string | null = null;
   private lastSnapshotCache: NetBattleSnapshot | null = null;
@@ -448,6 +461,51 @@ class OnlineClientService {
       this.clearSession();
     });
 
+    socket.on(
+      'matchmake:status',
+      (payload: { searching?: boolean; queueMode?: OnlineQueueMode; waitingCount?: number }) => {
+        if (!payload || typeof payload !== 'object') return;
+        this.state.matchmaking = {
+          ...this.state.matchmaking,
+          searching: Boolean(payload.searching),
+          queueMode: payload.queueMode === 'ranked' ? 'ranked' : payload.queueMode === 'unranked' ? 'unranked' : this.state.matchmaking.queueMode,
+          waitingCount: Number(payload.waitingCount || 0),
+        };
+        this.emitState();
+      }
+    );
+
+    socket.on(
+      'matchmake:matched',
+      (payload: {
+        ok?: boolean;
+        role?: OnlineRole;
+        memberId?: string;
+        playerToken?: string;
+        room?: OnlineRoomState;
+        opponentName?: string;
+        opponentRankPoints?: number;
+        queueMode?: OnlineQueueMode;
+      }) => {
+        if (!payload?.ok || !payload.room || !payload.playerToken) return;
+        this.playerToken = payload.playerToken;
+        this.lastSnapshotCache = null;
+        this.state.memberId = payload.memberId || null;
+        this.state.role = payload.role || this.resolveRoleFromRoom(payload.room);
+        this.state.room = payload.room;
+        this.state.matchmaking = {
+          searching: false,
+          queueMode: payload.queueMode === 'ranked' ? 'ranked' : 'unranked',
+          waitingCount: 0,
+          opponentName: payload.opponentName,
+          opponentRankPoints: payload.opponentRankPoints,
+        };
+        this.state.error = null;
+        this.emitState();
+        soundEngine.playSfx('notify');
+      }
+    );
+
     if (!this.pingTimer) {
       scheduleNextPing(1200);
     }
@@ -518,6 +576,7 @@ class OnlineClientService {
     characterId: string;
     characterLevel?: number;
     skinId?: string | null;
+    victoryEffectId?: string | null;
     accessories: string[];
     accessoryLevels: Record<string, number>;
     rules?: Partial<OnlineRoomRules>;
@@ -558,6 +617,7 @@ class OnlineClientService {
     characterId: string;
     characterLevel?: number;
     skinId?: string | null;
+    victoryEffectId?: string | null;
     accessories: string[];
     accessoryLevels: Record<string, number>;
   }): Promise<AckResponse> {
@@ -605,6 +665,7 @@ class OnlineClientService {
     characterId?: string;
     characterLevel?: number;
     skinId?: string | null;
+    victoryEffectId?: string | null;
     accessories?: string[];
     accessoryLevels?: Record<string, number>;
   }): void {
@@ -616,6 +677,7 @@ class OnlineClientService {
     characterId?: string;
     characterLevel?: number;
     skinId?: string | null;
+    victoryEffectId?: string | null;
     accessories?: string[];
     accessoryLevels?: Record<string, number>;
   }): Promise<AckResponse> {
@@ -711,6 +773,48 @@ class OnlineClientService {
   public sendMatchOver(result: MatchResult): void {
     if (!this.socket?.connected || this.state.role !== 'host') return;
     this.socket.emit('battle:match_over', result);
+  }
+
+  public async joinMatchmaking(payload: {
+    queueMode: OnlineQueueMode;
+    name: string;
+    characterId: string;
+    characterLevel?: number;
+    skinId?: string | null;
+    victoryEffectId?: string | null;
+    accessories: string[];
+    accessoryLevels: Record<string, number>;
+  }): Promise<AckResponse> {
+    const socket = this.ensureConnected();
+    return new Promise((resolve) => {
+      socket.emit('matchmake:join', payload, (res: AckResponse) => {
+        if (res?.ok) {
+          this.state.matchmaking = {
+            ...this.state.matchmaking,
+            searching: true,
+            queueMode: payload.queueMode,
+          };
+          this.emitState();
+        }
+        resolve(res || { ok: false, error: 'Không thể bắt đầu tìm trận.' });
+      });
+    });
+  }
+
+  public leaveMatchmaking(): void {
+    if (this.socket?.connected) {
+      this.socket.emit('matchmake:leave');
+    }
+    this.state.matchmaking = {
+      ...this.state.matchmaking,
+      searching: false,
+    };
+    this.emitState();
+  }
+
+  public triggerFinisher(victoryEffectId?: string | null): void {
+    if (!this.socket?.connected) return;
+    this.socket.emit('battle:trigger_finisher', { victoryEffectId: victoryEffectId ?? undefined });
   }
 }
 
