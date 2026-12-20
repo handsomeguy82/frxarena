@@ -39,6 +39,7 @@ const CHAR_MASTERY_DEFS: { id: string; name: string; title: string }[] = [
   { id: 'binh_tubi', name: 'Bình Tubi', title: 'Kẻ Thích Nghi Công Nghệ' },
   { id: 'chou', name: 'Chou', title: 'Nguyệt Quỷ Thượng Huyền' },
   { id: 'goku', name: 'Son Goku', title: 'Chiến Binh Saiyan' },
+  { id: 'hakari', name: 'Hakari', title: 'Sòng Bạc Tử Thần' },
 ];
 
 const MAP_MISSION_DEFS: { id: string; name: string }[] = [

@@ -41,6 +41,7 @@ import {
   triggerRyuNicePose,
   triggerRyuRage,
 } from './ryuLogic';
+import { HAKARI_CONSTANTS, getHakariSkillLocks } from './hakariLogic';
 import {
   BotDifficulty,
   CharacterDef,
@@ -141,7 +142,7 @@ export class GameEngine {
   private isHeadless = false;
   private isOnlineHost = false;
   private isOnlineGuest = false;
-  private serverTickTimer: ReturnType<typeof setInterval> | null = null;
+  private serverTickTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingNetEvents: NetCombatEvent[] = [];
   private netEventSeq = 0;
   private netSnapshotTick = 0;
@@ -153,6 +154,12 @@ export class GameEngine {
   private lastSnapshotRecvPerf = 0;
   private snapshotIntervalEma = 0.033;
   private onHostSnapshot?: (snap: NetBattleSnapshot) => void;
+  // Snapshot buffer for smooth remote-fighter interpolation (guest side)
+  private snapBuf: {
+    t: number;
+    fs: { x: number; y: number; vx: number; vy: number; grounded: boolean }[];
+  }[] = [];
+  private clockOff: number | null = null;
   private guestFighterTargets: {
     x: number;
     y: number;
@@ -1097,6 +1104,15 @@ export class GameEngine {
       ryuAppetizerCastId: 0,
       ryuRageBeamTimer: 0,
       ryuPendingCombAfterRage: false,
+      hakariShutterTimer: 0,
+      hakariClampTimer: 0,
+      hakariClampBehindDir: 0,
+      hakariPunchFxTimer: 0,
+      hakariKickTimer: 0,
+      hakariKickStep: 0,
+      hakariKickTargetIdx: -1,
+      hakariKickCastId: 0,
+      hakariJackpotTimer: 0,
       roundsWon: 0,
       damageDealt: 0,
       maxCombo: 0,
@@ -1126,7 +1142,11 @@ export class GameEngine {
     this.destroyed = false;
     if (this.isHeadless) {
       this.lastTimestamp = performance.now();
-      this.serverTickTimer = setInterval(() => {
+      // Drift-corrected tick loop: aims at absolute 60Hz deadlines so ticks (and therefore
+      // snapshots) are evenly spaced instead of wobbling like a bare setInterval(16).
+      const TICK_MS = 1000 / 60;
+      let nextDeadline = performance.now() + TICK_MS;
+      const tick = () => {
         if (this.destroyed) return;
         const now = performance.now();
         const rawDt = (now - this.lastTimestamp) / 1000;
@@ -1138,7 +1158,7 @@ export class GameEngine {
             if (this.isOnlineHost && this.onHostSnapshot && !this.isMatchOver) {
               this.hostSnapshotAccum += dt;
               if (this.pendingNetEvents.length > 0 || this.hostSnapshotAccum >= 0.031) {
-                this.hostSnapshotAccum = 0;
+                this.hostSnapshotAccum = Math.max(0, this.hostSnapshotAccum - 1 / 30);
                 this.onHostSnapshot(this.exportNetSnapshot());
               }
             }
@@ -1146,7 +1166,13 @@ export class GameEngine {
         } catch (err) {
           console.error('Server GameEngine tick recovered:', err);
         }
-      }, 16);
+        if (this.destroyed) return;
+        nextDeadline += TICK_MS;
+        const after = performance.now();
+        if (nextDeadline < after - TICK_MS * 3) nextDeadline = after + TICK_MS; // fell far behind: resync
+        this.serverTickTimer = setTimeout(tick, Math.max(1, nextDeadline - after));
+      };
+      this.serverTickTimer = setTimeout(tick, TICK_MS);
       return;
     }
 
@@ -1662,7 +1688,7 @@ export class GameEngine {
       this.rafId = null;
     }
     if (this.serverTickTimer !== null) {
-      clearInterval(this.serverTickTimer);
+      clearTimeout(this.serverTickTimer);
       this.serverTickTimer = null;
     }
     if (!this.isHeadless && typeof window !== 'undefined') {
@@ -1854,7 +1880,7 @@ export class GameEngine {
         if (this.isOnlineHost && this.onHostSnapshot && !this.isMatchOver) {
           this.hostSnapshotAccum += dt;
           if (this.pendingNetEvents.length > 0 || this.hostSnapshotAccum >= 0.031) {
-            this.hostSnapshotAccum = 0;
+            this.hostSnapshotAccum = Math.max(0, this.hostSnapshotAccum - 1 / 30);
             this.onHostSnapshot(this.exportNetSnapshot());
           }
         }
@@ -2077,6 +2103,12 @@ export class GameEngine {
         ryuGraniteChargeTimer: f.ryuGraniteCharging ? r2(f.ryuGraniteHoldTimer) : 0,
         ryuUnsatisfiedTimer: r2(f.ryuUnsatisfiedTimer),
         ryuRageBeamTimer: r2(f.ryuRageBeamTimer),
+        hakariShutterTimer: r2(f.hakariShutterTimer),
+        hakariClampTimer: r2(f.hakariClampTimer),
+        hakariClampBehindDir: f.hakariClampBehindDir,
+        hakariPunchFxTimer: r2(f.hakariPunchFxTimer),
+        hakariKickTimer: r2(f.hakariKickTimer),
+        hakariJackpotTimer: r2(f.hakariJackpotTimer),
         strangeIllusion:
           f.strangeIllusionTimer > 0
             ? {
@@ -2119,7 +2151,7 @@ export class GameEngine {
     const r2 = (n: number) => Math.round(n * 100) / 100;
     return {
       t: 0,
-      globalTime: r2(this.globalTime),
+      globalTime: Math.round(this.globalTime * 1000) / 1000,
       weather: this.weather,
       roundIntroTimer: r2(this.roundIntroTimer),
       roundEndTimer: r2(this.roundEndTimer),
@@ -2286,6 +2318,12 @@ export class GameEngine {
     if (nf.ryuGraniteChargeTimer) out.ryuGraniteChargeTimer = nf.ryuGraniteChargeTimer;
     if (nf.ryuUnsatisfiedTimer) out.ryuUnsatisfiedTimer = nf.ryuUnsatisfiedTimer;
     if (nf.ryuRageBeamTimer) out.ryuRageBeamTimer = nf.ryuRageBeamTimer;
+    if (nf.hakariShutterTimer) out.hakariShutterTimer = nf.hakariShutterTimer;
+    if (nf.hakariClampTimer) out.hakariClampTimer = nf.hakariClampTimer;
+    if (nf.hakariClampBehindDir) out.hakariClampBehindDir = nf.hakariClampBehindDir;
+    if (nf.hakariPunchFxTimer) out.hakariPunchFxTimer = nf.hakariPunchFxTimer;
+    if (nf.hakariKickTimer) out.hakariKickTimer = nf.hakariKickTimer;
+    if (nf.hakariJackpotTimer) out.hakariJackpotTimer = nf.hakariJackpotTimer;
     if (nf.strangeIllusion) out.strangeIllusion = nf.strangeIllusion;
     if (nf.activeBeam) out.activeBeam = nf.activeBeam;
     if (nf.copiedSkillName) out.copiedSkillName = nf.copiedSkillName;
@@ -2381,6 +2419,22 @@ export class GameEngine {
       }
     }
     this.lastSnapshotRecvPerf = nowPerf;
+    {
+      const last = this.snapBuf[this.snapBuf.length - 1];
+      if (last && snapshot.globalTime < last.t - 0.05) {
+        this.snapBuf.length = 0;
+        this.clockOff = null;
+      }
+      const off = nowPerf / 1000 - snapshot.globalTime;
+      if (this.clockOff === null) this.clockOff = off;
+      else if (off < this.clockOff) this.clockOff += (off - this.clockOff) * 0.3;
+      else this.clockOff += (off - this.clockOff) * 0.02;
+      this.snapBuf.push({
+        t: snapshot.globalTime,
+        fs: snapshot.fighters.map((n) => ({ x: n.x, y: n.y, vx: n.vx, vy: n.vy, grounded: n.grounded })),
+      });
+      if (this.snapBuf.length > 12) this.snapBuf.shift();
+    }
     let urgentHudEmit = roundChanged || snapshot.isMatchOver;
     const count = Math.min(snapshot.fighters.length, this.fighters.length);
     for (let i = 0; i < count; i++) {
@@ -2411,6 +2465,7 @@ export class GameEngine {
         );
       }
       const dist = Math.hypot(nf.x - f.x, nf.y - f.y);
+      let localKeepsOwnVx = false;
       this.guestFighterTargets[i] = {
         x: nf.x,
         y: nf.y,
@@ -2434,10 +2489,26 @@ export class GameEngine {
           f,
           this.map.groundY,
           this.map.worldWidth,
-          1
+          1,
+          this.localRttMs
         );
-        f.x = reconciled.x;
-        f.y = reconciled.y;
+        const predictingLocal =
+          this.roundIntroTimer <= 0 &&
+          this.roundEndTimer <= 0 &&
+          !this.isMatchOver &&
+          nf.hp > 0 &&
+          !((nf.stunTimer ?? 0) > 0 || (nf.freezeTimer ?? 0) > 0 || (nf.timeStopTimer ?? 0) > 0 || (nf.rootTimer ?? 0) > 0);
+        localKeepsOwnVx = predictingLocal;
+        const cex = reconciled.x - f.x;
+        const cey = reconciled.y - f.y;
+        if (!predictingLocal || Math.hypot(cex, cey) > 90) {
+          f.x = reconciled.x;
+          f.y = reconciled.y;
+        } else {
+          // Soft correction: avoid visible snapping every snapshot
+          f.x += cex * 0.2;
+          f.y += cey * 0.2;
+        }
       } else if (dist > 150) {
         f.x = nf.x;
         f.y = nf.y;
@@ -2453,7 +2524,7 @@ export class GameEngine {
       f.reviveProgress = nf.reviveProgress ?? 0;
       f.bossPhase = nf.bossPhase ?? (f.def.id === RAID_BOSS_ID ? 1 : f.bossPhase);
       f.isEnraged = Boolean(nf.isEnraged);
-      f.vx = nf.vx;
+      if (!localKeepsOwnVx) f.vx = nf.vx;
       f.vy = nf.vy;
       f.facing = nf.facing;
       f.grounded = nf.grounded;
@@ -2542,6 +2613,12 @@ export class GameEngine {
       f.ryuGraniteHoldTimer = nf.ryuGraniteChargeTimer ?? 0;
       f.ryuUnsatisfiedTimer = nf.ryuUnsatisfiedTimer ?? 0;
       f.ryuRageBeamTimer = nf.ryuRageBeamTimer ?? 0;
+      f.hakariShutterTimer = nf.hakariShutterTimer ?? 0;
+      f.hakariClampTimer = nf.hakariClampTimer ?? 0;
+      f.hakariClampBehindDir = nf.hakariClampBehindDir ?? 0;
+      f.hakariPunchFxTimer = nf.hakariPunchFxTimer ?? 0;
+      f.hakariKickTimer = nf.hakariKickTimer ?? 0;
+      f.hakariJackpotTimer = nf.hakariJackpotTimer ?? 0;
       f.strangeIllusionTimer = nf.strangeIllusion?.timer || 0;
       f.strangeIllusionCenterX = nf.strangeIllusion?.centerX || 0;
       f.strangeIllusionCenterY = nf.strangeIllusion?.centerY || 0;
@@ -2847,21 +2924,75 @@ export class GameEngine {
     const nowPerf = performance.now();
     const posAlpha = 1 - Math.exp(-46 * dt);
     const maxExtrap = Math.min(0.085, Math.max(0.045, this.snapshotIntervalEma * 1.75));
+    // Render remote fighters slightly in the past and interpolate between two snapshots.
+    const interpDelay = Math.min(0.15, Math.max(0.075, this.snapshotIntervalEma * 2.5));
+    const buf = this.snapBuf;
+    let ia = -1;
+    let interpU = 0;
+    let interpOk = false;
+    let beyondLast = 0;
+    if (buf.length >= 2 && this.clockOff !== null) {
+      const renderT = nowPerf / 1000 - this.clockOff - interpDelay;
+      const lastT = buf[buf.length - 1].t;
+      if (renderT >= lastT) {
+        ia = buf.length - 1;
+        beyondLast = Math.min(0.05, renderT - lastT);
+        interpOk = true;
+      } else if (renderT >= buf[0].t) {
+        for (let k = buf.length - 2; k >= 0; k--) {
+          if (buf[k].t <= renderT) {
+            ia = k;
+            const span = buf[k + 1].t - buf[k].t;
+            interpU = span > 1e-4 ? Math.min(1, Math.max(0, (renderT - buf[k].t) / span)) : 1;
+            interpOk = true;
+            break;
+          }
+        }
+      }
+    }
+    const smoothA = 1 - Math.exp(-40 * dt);
     for (let i = 0; i < this.fighters.length; i++) {
       const f = this.fighters[i];
       const tgt = this.guestFighterTargets[i];
       if (tgt && !(isPlayingGuest && i === localIdx)) {
-        const extrapSec = Math.min(maxExtrap, Math.max(0, (nowPerf - tgt.receivedAt) / 1000));
-        const targetX = Math.max(25, Math.min(this.map.worldWidth - 25, tgt.x + tgt.vx * extrapSec));
-        const targetY =
-          tgt.grounded && tgt.vy >= 0
-            ? tgt.y
-            : Math.min(
-                this.map.groundY,
-                tgt.y + tgt.vy * extrapSec + 550 * extrapSec * extrapSec
-              );
-        f.x += (targetX - f.x) * posAlpha;
-        f.y += (targetY - f.y) * posAlpha;
+        if (interpOk && ia >= 0) {
+          const A = buf[ia].fs[i];
+          const B = ia + 1 < buf.length ? buf[ia + 1].fs[i] : A;
+          if (A && B) {
+            let tx: number;
+            let ty: number;
+            if (ia + 1 >= buf.length) {
+              tx = A.x + A.vx * beyondLast;
+              ty = A.grounded && A.vy >= 0 ? A.y : Math.min(this.map.groundY, A.y + A.vy * beyondLast);
+            } else if (Math.hypot(B.x - A.x, B.y - A.y) > 200) {
+              tx = interpU > 0.5 ? B.x : A.x;
+              ty = interpU > 0.5 ? B.y : A.y;
+            } else {
+              tx = A.x + (B.x - A.x) * interpU;
+              ty = A.y + (B.y - A.y) * interpU;
+            }
+            tx = Math.max(25, Math.min(this.map.worldWidth - 25, tx));
+            if (Math.hypot(tx - f.x, ty - f.y) > 150) {
+              f.x = tx;
+              f.y = ty;
+            } else {
+              f.x += (tx - f.x) * smoothA;
+              f.y += (ty - f.y) * smoothA;
+            }
+          }
+        } else {
+          const extrapSec = Math.min(maxExtrap, Math.max(0, (nowPerf - tgt.receivedAt) / 1000));
+          const targetX = Math.max(25, Math.min(this.map.worldWidth - 25, tgt.x + tgt.vx * extrapSec));
+          const targetY =
+            tgt.grounded && tgt.vy >= 0
+              ? tgt.y
+              : Math.min(
+                  this.map.groundY,
+                  tgt.y + tgt.vy * extrapSec + 550 * extrapSec * extrapSec
+                );
+          f.x += (targetX - f.x) * posAlpha;
+          f.y += (targetY - f.y) * posAlpha;
+        }
       }
       f.animTime += dt;
       f.hitFlashTimer = Math.max(0, f.hitFlashTimer - dt);
@@ -3502,6 +3633,10 @@ export class GameEngine {
     f.bananaBowTimer = Math.max(0, f.bananaBowTimer - dt);
     f.greenBananaTimer = Math.max(0, f.greenBananaTimer - dt);
     f.bananaPeelArmorTimer = Math.max(0, f.bananaPeelArmorTimer - dt);
+    f.hakariShutterTimer = Math.max(0, f.hakariShutterTimer - dt);
+    f.hakariClampTimer = Math.max(0, f.hakariClampTimer - dt);
+    if (f.hakariClampTimer <= 0) f.hakariClampBehindDir = 0;
+    f.hakariPunchFxTimer = Math.max(0, f.hakariPunchFxTimer - dt);
     f.binhReflectCooldown = Math.max(0, f.binhReflectCooldown - dt);
     if (f.def.id === 'banana_guy') {
       if (f.bananaBodyMissing && f.skillCooldowns[0] <= 0) {
@@ -3597,6 +3732,27 @@ export class GameEngine {
       this.applyHeal(f, dt * 18);
     } else if (f.def.id === 'megumi' && f.isRageActive && f.hp > 0 && f.hp < f.maxHp) {
       this.applyHeal(f, dt * 9);
+    }
+
+    // Hakari Jackpot Regen (Rage C3): continuous 50 HP/s
+    if (f.hakariJackpotTimer > 0 && f.hp > 0) {
+      f.hakariJackpotTimer = Math.max(0, f.hakariJackpotTimer - dt);
+      if (f.hp < f.maxHp) {
+        this.applyHeal(f, dt * HAKARI_CONSTANTS.JACKPOT_REGEN_PER_SEC);
+      }
+      if (Math.random() < 0.4 && this.settings.combatEffects) {
+        this.pool.spawnParticle(
+          f.x + (Math.random() - 0.5) * 34,
+          f.y - 16 - Math.random() * 58,
+          (Math.random() - 0.5) * 30,
+          -95,
+          4.2,
+          '#86EFAC',
+          0.38,
+          'circle',
+          0
+        );
+      }
     }
 
     // Burn DoT
@@ -3743,7 +3899,13 @@ export class GameEngine {
           (Math.random() - 0.5) * 40,
           -90,
           4,
-          f.def.id === 'gojo' ? '#A855F7' : f.def.id === 'sukuna' ? '#DC2626' : '#F59E0B',
+          f.def.id === 'gojo'
+            ? '#A855F7'
+            : f.def.id === 'sukuna'
+              ? '#DC2626'
+              : f.def.id === 'hakari'
+                ? '#4ADE80'
+                : '#F59E0B',
           0.4,
           'circle',
           0
@@ -3885,6 +4047,56 @@ export class GameEngine {
       f.activeBeam.tickAccum += dt;
       if (f.activeBeam.timer <= 0) {
         f.activeBeam = null;
+      }
+    }
+
+    // Hakari Rage C2 (Đá phải mạnh): two shutters appear behind target, Hakari leaps & kicks straight through them launching target toward their facing dir
+    if (f.hakariKickTimer > 0 && f.hp > 0) {
+      f.hakariKickTimer = Math.max(0, f.hakariKickTimer - dt);
+      f.actionLockTimer = Math.max(f.actionLockTimer, f.hakariKickTimer);
+      f.animState = 'skill';
+      const target = this.fighters[f.hakariKickTargetIdx];
+      if (target && target.hp > 0 && f.hakariKickStep === 0) {
+        target.stunTimer = Math.max(target.stunTimer, 0.35);
+        target.isBlocking = false;
+        if (f.hakariKickTimer <= HAKARI_CONSTANTS.RAGE_KICK_ANIM_SEC - HAKARI_CONSTANTS.RAGE_KICK_IMPACT_DELAY) {
+          f.hakariKickStep = 1;
+          const cId = f.hakariKickCastId || ++this.skillCastSeq;
+          const kickDir = f.x <= target.x ? 1 : -1;
+          f.facing = kickDir;
+          f.x = Math.max(48, Math.min(this.map.worldWidth - 48, target.x - kickDir * 44));
+          f.y = Math.min(f.y, target.y - 14);
+          f.vx = kickDir * 240;
+          f.vy = -210;
+          f.grounded = false;
+          // Launch enemy toward the direction THEY are facing!
+          const targetFacing = target.facing || 1;
+          const launchKbX = targetFacing * HAKARI_CONSTANTS.RAGE_KICK_LAUNCH_KB_X;
+          this.playSfx('explosion');
+          this.triggerShake(11, 0.28);
+          this.pool.spawnBurst(target.x, target.y - 46, 22, '#86EFAC', 110, 320, 4, 9, 0.45, this.settings.graphicsQuality, 'shard', 240);
+          this.pool.spawnSlashTrail(target.x, target.y - 46, targetFacing === 1 ? 0 : Math.PI, 95, '#4ADE80');
+          this.pool.spawnFloatingText(target.x, target.y - 118, 'ĐẠP XUYÊN CỬA CHỚP!', '#86EFAC', true, 1.28);
+          this.applyDamage(
+            f,
+            target,
+            HAKARI_CONSTANTS.RAGE_KICK_DAMAGE_HIT2,
+            'hakari_heavy_kick',
+            'physical',
+            launchKbX,
+            HAKARI_CONSTANTS.RAGE_KICK_LAUNCH_KB_Y,
+            false,
+            HAKARI_CONSTANTS.RAGE_KICK_STUN_SEC,
+            true,
+            false,
+            cId
+          );
+          target.hakariClampTimer = 0.22;
+        }
+      }
+      if (f.hakariKickTimer <= 0) {
+        f.hakariKickStep = 0;
+        f.hakariKickTargetIdx = -1;
       }
     }
 
@@ -5094,6 +5306,10 @@ export class GameEngine {
       f.def.id === 'banana_guy' && f.isRageActive && f.bananaBunchDepleted;
     const ryuLocks =
       f.def.id === 'ryu' ? getRyuSkillLocks(this.readRyuState(f)) : ([false, false, false] as [boolean, boolean, boolean]);
+    const hakariLocks =
+      f.def.id === 'hakari'
+        ? getHakariSkillLocks({ isRageActive: f.isRageActive, hp: f.hp, maxHp: f.maxHp })
+        : ([false, false, false] as [boolean, boolean, boolean]);
     const canCastSkill =
       !gojoSkillsLocked &&
       !boBeamSkillsLocked &&
@@ -5118,7 +5334,7 @@ export class GameEngine {
         f.skillCooldowns[1] <= 0
       ) {
         this.executeSkill(f, opp, 1);
-      } else if (!ryuLocks[2] && inp.justPressed.skill3 && f.skillCooldowns[2] <= 0) {
+      } else if (!ryuLocks[2] && !hakariLocks[2] && inp.justPressed.skill3 && f.skillCooldowns[2] <= 0) {
         this.executeSkill(f, opp, 2);
       }
     }
@@ -5468,7 +5684,9 @@ export class GameEngine {
           ? '#DC2626'
           : f.def.id === 'megumi'
             ? '#38BDF8'
-            : '#F59E0B';
+            : f.def.id === 'hakari'
+              ? '#4ADE80'
+              : '#F59E0B';
     this.playSfx('rage');
     this.triggerShake(11, 0.3);
     this.triggerFlash(rageFlashColor, f.def.id === 'gojo' ? 0.45 : 0.35);
@@ -5497,6 +5715,8 @@ export class GameEngine {
       this.pool.spawnFloatingText(f.x, f.y - 118, 'LÃNH ĐỊA: NGỤC MA PHỤ TRÙ TỬ!', '#F43F5E', true, 1.35);
     } else if (f.def.id === 'megumi') {
       this.pool.spawnFloatingText(f.x, f.y - 118, 'LÃNH ĐỊA: CHIMERA SHADOW GARDEN!', '#38BDF8', true, 1.32);
+    } else if (f.def.id === 'hakari') {
+      this.pool.spawnFloatingText(f.x, f.y - 118, 'IDLE DEATH GAMBLE!', '#86EFAC', true, 1.36);
     } else {
       this.pool.spawnFloatingText(f.x, f.y - 108, `NỘ: ${f.def.rageName}!`, '#FACC15', true, 1.3);
     }
@@ -5627,6 +5847,11 @@ export class GameEngine {
       if (f.ryuCombTimer > 0 || f.ryuNicePoseTimer > 0 || f.ryuUnsatisfiedTimer > 0 || f.ryuRageBeamTimer > 0) {
         return;
       }
+    }
+    if (f.def.id === 'hakari') {
+      const hakariLocks = getHakariSkillLocks({ isRageActive: f.isRageActive, hp: f.hp, maxHp: f.maxHp });
+      if (hakariLocks[slot]) return;
+      if (f.hakariKickTimer > 0) return;
     }
     f.canCancelToSkill = false;
     f.activeHitbox.active = false;
@@ -8490,6 +8715,202 @@ export class GameEngine {
         }
         break;
       }
+
+      // 26. HAKARI (Kinji Hakari · Jujutsu Kaisen · Idle Death Gamble)
+      case 'hakari': {
+        const dmgMult = extraMult * (f.baseDamage / 47);
+        if (slot === 0) {
+          if (f.isRageActive) {
+            // Rage C1: Đấm nén nguyền lực (light green aura punch, knockback launch, guard break, stun)
+            f.skillCooldowns[0] = HAKARI_CONSTANTS.RAGE_PUNCH_COOLDOWN * f.cdrFactor;
+            f.hakariPunchFxTimer = HAKARI_CONSTANTS.RAGE_PUNCH_FX_SEC;
+            f.actionLockTimer = 0.28;
+            f.vx = f.facing * 260;
+            this.playSfx('heavy');
+            this.triggerShake(9, 0.22);
+            const reach = HAKARI_CONSTANTS.RAGE_PUNCH_REACH;
+            this.pool.spawnBurst(f.x + f.facing * 52, f.y - 48, 18, '#86EFAC', 80, 260, 4, 8, 0.36, this.settings.graphicsQuality, 'spark', 0);
+            this.pool.spawnSlashTrail(f.x + f.facing * 64, f.y - 48, f.facing === 1 ? 0 : Math.PI, 86, '#4ADE80');
+            this.pool.spawnFloatingText(f.x, f.y - 114, 'ĐẤM NÉN NGUYỀN LỰC!', '#86EFAC', true, 1.18);
+            f.activeHitbox = {
+              active: true,
+              offsetX: f.facing * (reach * 0.55),
+              offsetY: -48,
+              w: reach,
+              h: 88,
+              damage: HAKARI_CONSTANTS.RAGE_PUNCH_DAMAGE * dmgMult,
+              knockbackX: f.facing * HAKARI_CONSTANTS.RAGE_PUNCH_KB_X,
+              knockbackY: HAKARI_CONSTANTS.RAGE_PUNCH_KB_Y,
+              isLauncher: true,
+              isHeavy: true,
+              skillId: 'hakari_compressed_punch',
+              element: 'physical',
+              hitDelivered: false,
+              stunDuration: HAKARI_CONSTANTS.RAGE_PUNCH_STUN_SEC,
+              guardBreak: true,
+              castId,
+            };
+          } else {
+            // Normal C1: Shutter Doors (2s defense; melee knocks back attacker, projectile shatters door only)
+            f.skillCooldowns[0] = HAKARI_CONSTANTS.SHUTTER_COOLDOWN * f.cdrFactor;
+            f.hakariShutterTimer = HAKARI_CONSTANTS.SHUTTER_DURATION_SEC;
+            f.actionLockTimer = 0.18;
+            this.playSfx('block');
+            this.pool.spawnBurst(f.x, f.y - 48, 10, '#94A3B8', 40, 140, 3, 6, 0.3, this.settings.graphicsQuality, 'shard', 140);
+            this.pool.spawnFloatingText(f.x, f.y - 110, 'SHUTTER DOORS!', '#4ADE80', true, 1.1);
+          }
+        } else if (slot === 1) {
+          if (f.isRageActive) {
+            // Rage C2: Đá phải mạnh (guard break + stun; on hit spawns 2 shutters behind target, leaps & kicks through them launching toward enemy's facing dir)
+            f.skillCooldowns[1] = HAKARI_CONSTANTS.RAGE_KICK_COOLDOWN * f.cdrFactor;
+            f.actionLockTimer = 0.28;
+            f.vx = f.facing * 320;
+            this.playSfx('heavy');
+            const enemies = this.getEnemies(f, true).filter(
+              (e) =>
+                e.hp > 0 &&
+                e.megumiShadowTimer <= 0 &&
+                Math.abs(e.x - (f.x + f.facing * 75)) <= HAKARI_CONSTANTS.RAGE_KICK_REACH * 0.65 &&
+                Math.abs(e.y - f.y) < 105
+            );
+            const hitTarget = enemies.sort((a, b) => Math.abs(a.x - f.x) - Math.abs(b.x - f.x))[0];
+            this.pool.spawnSlashTrail(f.x + f.facing * 58, f.y - 46, f.facing === 1 ? 0 : Math.PI, 82, '#86EFAC');
+            if (hitTarget) {
+              f.hakariKickTimer = HAKARI_CONSTANTS.RAGE_KICK_ANIM_SEC;
+              f.hakariKickStep = 0;
+              f.hakariKickTargetIdx = hitTarget.index;
+              f.hakariKickCastId = castId;
+              f.actionLockTimer = HAKARI_CONSTANTS.RAGE_KICK_ANIM_SEC;
+              f.vx = 0;
+              // Two shutters appear behind the enemy blocking their path!
+              const behindDir = (f.x <= hitTarget.x ? 1 : -1) as 1 | -1;
+              hitTarget.hakariClampTimer = 0.95;
+              hitTarget.hakariClampBehindDir = behindDir;
+              hitTarget.isBlocking = false;
+              hitTarget.stunTimer = Math.max(hitTarget.stunTimer, 1.0);
+              hitTarget.vx = 0;
+              this.triggerShake(7, 0.16);
+              this.pool.spawnBurst(hitTarget.x + behindDir * 36, hitTarget.y - 46, 14, '#86EFAC', 60, 200, 3, 7, 0.32, this.settings.graphicsQuality, 'spark', 0);
+              this.pool.spawnFloatingText(hitTarget.x, hitTarget.y - 112, 'ĐÁ PHẢI MẠNH! CHẶN CỬA CHỚP!', '#4ADE80', true, 1.15);
+              this.applyDamage(
+                f,
+                hitTarget,
+                HAKARI_CONSTANTS.RAGE_KICK_DAMAGE_HIT1 * dmgMult,
+                'hakari_heavy_kick',
+                'physical',
+                0,
+                -40,
+                false,
+                1.0,
+                true,
+                false,
+                castId
+              );
+            } else {
+              this.pool.spawnFloatingText(f.x, f.y - 102, 'TRƯỢT ĐÁ!', '#94A3B8', false, 0.95);
+            }
+          } else {
+            // Normal C2: Steel Ball (15% map distance limit including bounces; <=5% launches away; >5% short stun; blockable)
+            f.skillCooldowns[1] = HAKARI_CONSTANTS.STEEL_BALL_COOLDOWN * f.cdrFactor;
+            f.actionLockTimer = 0.16;
+            const maxDist = Math.max(120, this.map.worldWidth * HAKARI_CONSTANTS.STEEL_BALL_MAX_DIST_RATIO);
+            const closeDist = this.map.worldWidth * HAKARI_CONSTANTS.STEEL_BALL_CLOSE_RATIO;
+            const spd = HAKARI_CONSTANTS.STEEL_BALL_SPEED;
+            this.playSfx('dash');
+            this.pool.spawnBurst(f.x + f.facing * 32, f.y - 48, 8, '#CBD5E1', 50, 150, 2.5, 5, 0.2, this.settings.graphicsQuality, 'spark', 0);
+            this.pool.spawnProjectile({
+              id: this.nextUid('hakari_sb'),
+              ownerIndex: f.index,
+              skillId: 'hakari_steel_ball',
+              castId,
+              element: 'physical',
+              x: f.x + f.facing * 32,
+              y: f.y - 50,
+              vx: f.facing * spd,
+              vy: 0,
+              radius: HAKARI_CONSTANTS.STEEL_BALL_RADIUS,
+              damage: HAKARI_CONSTANTS.STEEL_BALL_DAMAGE * dmgMult,
+              knockbackX: f.facing * HAKARI_CONSTANTS.STEEL_BALL_FAR_KB_X,
+              knockbackY: HAKARI_CONSTANTS.STEEL_BALL_FAR_KB_Y,
+              life: 1.5,
+              maxLife: 1.5,
+              color: '#CBD5E1',
+              kind: 'hakari_steel_ball',
+              gravity: 260,
+              bounces: 4,
+              piercing: false,
+              angle: 0,
+              stunDuration: HAKARI_CONSTANTS.STEEL_BALL_STUN_SEC,
+              guardBreak: false,
+              originX: f.x + f.facing * 32,
+              traveledDist: 0,
+              maxDistance: maxDist,
+              closeKnockbackDist: closeDist,
+            });
+          }
+        } else {
+          if (f.isRageActive) {
+            // Rage C3: Jackpot Regen (50 HP/s for 8s; only unlockable when HP <= 10%)
+            if (f.hp > f.maxHp * HAKARI_CONSTANTS.JACKPOT_HP_LOCK_RATIO) {
+              return;
+            }
+            f.skillCooldowns[2] = HAKARI_CONSTANTS.JACKPOT_COOLDOWN * f.cdrFactor;
+            f.hakariJackpotTimer = HAKARI_CONSTANTS.JACKPOT_DURATION_SEC;
+            f.actionLockTimer = 0.2;
+            this.playSfx('heal');
+            this.triggerShake(8, 0.25);
+            this.triggerFlash('#4ADE80', 0.28);
+            this.pool.spawnBurst(f.x, f.y - 46, 26, '#86EFAC', 80, 280, 4, 8, 0.55, this.settings.graphicsQuality, 'circle', -60);
+            this.pool.spawnFloatingText(f.x, f.y - 120, 'JACKPOT! +50 HP/s (8s)!', '#4ADE80', true, 1.32);
+          } else {
+            // Normal C3: Shutters Pachinko (clamps enemy from up to 25% map width, roots/stuns briefly, switches Hakari to 3rd basic hit, blockable)
+            f.skillCooldowns[2] = HAKARI_CONSTANTS.PACHINKO_COOLDOWN * f.cdrFactor;
+            f.actionLockTimer = 0.24;
+            const maxRange = this.map.worldWidth * HAKARI_CONSTANTS.PACHINKO_RANGE_RATIO;
+            const candidates = this.getEnemies(f, true).filter(
+              (e) => e.hp > 0 && e.megumiShadowTimer <= 0 && Math.abs(e.x - f.x) <= maxRange && Math.abs(e.y - f.y) < 180
+            );
+            const target = candidates.sort((a, b) => Math.abs(a.x - f.x) - Math.abs(b.x - f.x))[0];
+            // Switch Hakari to 3rd basic attack!
+            f.attackStep = 2;
+            f.attackResetTimer = 2.0;
+            this.playSfx('heavy');
+            if (target) {
+              f.facing = target.x >= f.x ? 1 : -1;
+              target.hakariClampTimer = HAKARI_CONSTANTS.PACHINKO_ROOT_SEC;
+              target.hakariClampBehindDir = 0; // Both sides clamped!
+              this.triggerShake(6, 0.16);
+              this.pool.spawnBurst(target.x, target.y - 48, 16, '#86EFAC', 60, 190, 3, 7, 0.36, this.settings.graphicsQuality, 'shard', 180);
+              this.pool.spawnFloatingText(target.x, target.y - 114, 'SHUTTERS PACHINKO! (ĐÒN 3 SẴN SÀNG)', '#86EFAC', true, 1.08);
+              const prevHp = target.hp;
+              const wasBlocking = target.isBlocking;
+              this.applyDamage(
+                f,
+                target,
+                HAKARI_CONSTANTS.PACHINKO_DAMAGE * dmgMult,
+                'hakari_shutter_pachinko',
+                'chaos',
+                0,
+                0,
+                false,
+                HAKARI_CONSTANTS.PACHINKO_STUN_SEC,
+                false, // Blockable!
+                false,
+                castId
+              );
+              if (!wasBlocking && target.hp <= prevHp && target.def.id !== 'steve') {
+                target.rootTimer = Math.max(target.rootTimer, HAKARI_CONSTANTS.PACHINKO_ROOT_SEC);
+                target.vx = 0;
+              }
+            } else {
+              const previewX = Math.max(48, Math.min(this.map.worldWidth - 48, f.x + f.facing * Math.min(maxRange, 220)));
+              this.pool.spawnBurst(previewX, f.y - 48, 12, '#94A3B8', 45, 160, 3, 6, 0.3, this.settings.graphicsQuality, 'shard', 160);
+              this.pool.spawnFloatingText(previewX, f.y - 102, 'TRƯỢT TẦM! (ĐÒN 3 SẴN SÀNG)', '#94A3B8', false, 0.96);
+            }
+          }
+        }
+        break;
+      }
     }
   }
 
@@ -9762,6 +10183,31 @@ export class GameEngine {
       return;
     }
 
+    // 3.2 Hakari Shutter Doors (C1): Melee attacks are blocked & attacker is pushed back!
+    // (Projectiles are intercepted & shatter the door directly in updateProjectiles without knockback.)
+    if (
+      !isReflected &&
+      defender.hakariShutterTimer > 0 &&
+      attacker.index !== defender.index &&
+      skillId !== 'hakari_steel_ball'
+    ) {
+      defender.hakariShutterTimer = 0;
+      const away = attacker.x >= defender.x ? 1 : -1;
+      attacker.vx = (away * HAKARI_CONSTANTS.SHUTTER_MELEE_KB_X) / Math.max(0.7, attacker.weight);
+      attacker.vy = HAKARI_CONSTANTS.SHUTTER_MELEE_KB_Y;
+      attacker.grounded = false;
+      attacker.activeHitbox.active = false;
+      attacker.actionLockTimer = 0;
+      if (attacker.def.id !== 'steve') {
+        attacker.stunTimer = Math.max(attacker.stunTimer, HAKARI_CONSTANTS.SHUTTER_MELEE_STUN_SEC * attacker.statusResistFactor);
+      }
+      this.playSfx('block');
+      this.triggerShake(7, 0.16);
+      this.pool.spawnBurst(defender.x + away * 28, defender.y - 48, 14, '#86EFAC', 70, 220, 3, 7, 0.34, this.settings.graphicsQuality, 'shard', 200);
+      this.pool.spawnFloatingText(defender.x, defender.y - 110, 'CỬA CHỚP ĐẨY LÙI!', '#4ADE80', true, 1.16);
+      return;
+    }
+
     // 3.5 Banana Guy Giáp Vỏ Chuối (Rage C3): Enemy attacking Banana Guy is counter-stunned & knocked back!
     if (!isReflected && attacker.index !== defender.index && defender.bananaPeelArmorTimer > 0) {
       const away = attacker.x >= defender.x ? 1 : -1;
@@ -10477,9 +10923,48 @@ export class GameEngine {
       }
 
       pr.vy += pr.gravity * dt;
+      const prevPrX = pr.x;
+      const prevPrY = pr.y;
       pr.x += pr.vx * dt;
       if (pr.kind !== 'tanjiro_water_dragon') {
         pr.y += pr.vy * dt;
+      }
+
+      if (pr.kind === 'hakari_steel_ball') {
+        pr.traveledDist = (pr.traveledDist ?? 0) + Math.hypot(pr.x - prevPrX, pr.y - prevPrY);
+        pr.angle += Math.sign(pr.vx || 1) * 26 * dt;
+        // Bounce off platforms while keeping distance accumulated in the 15% map limit
+        for (let pi = 0; pi < this.map.platforms.length; pi++) {
+          if ((this.platformBrokenTimers[pi] || 0) > 0) continue;
+          const plat = this.map.platforms[pi];
+          const platX = getPlatformDynamicX(plat, this.globalTime);
+          if (pr.x >= platX - pr.radius && pr.x <= platX + plat.w + pr.radius) {
+            if (prevPrY + pr.radius <= plat.y && pr.y + pr.radius >= plat.y && pr.vy > 0) {
+              pr.y = plat.y - pr.radius;
+              pr.vy = -Math.abs(pr.vy) * 0.85;
+              this.pool.spawnBurst(pr.x, pr.y, 4, '#CBD5E1', 30, 90, 2, 4, 0.16, this.settings.graphicsQuality, 'spark', 0);
+            } else if (prevPrY - pr.radius >= plat.y + plat.h && pr.y - pr.radius <= plat.y + plat.h && pr.vy < 0) {
+              pr.y = plat.y + plat.h + pr.radius;
+              pr.vy = Math.abs(pr.vy) * 0.85;
+              this.pool.spawnBurst(pr.x, pr.y, 4, '#CBD5E1', 30, 90, 2, 4, 0.16, this.settings.graphicsQuality, 'spark', 0);
+            }
+          }
+        }
+        // Bounce off left/right arena walls
+        if (pr.x <= pr.radius + 16 && pr.vx < 0) {
+          pr.x = pr.radius + 16;
+          pr.vx = Math.abs(pr.vx) * 0.92;
+          this.pool.spawnBurst(pr.x, pr.y, 5, '#CBD5E1', 30, 100, 2, 4, 0.18, this.settings.graphicsQuality, 'spark', 0);
+        } else if (pr.x >= this.map.worldWidth - pr.radius - 16 && pr.vx > 0) {
+          pr.x = this.map.worldWidth - pr.radius - 16;
+          pr.vx = -Math.abs(pr.vx) * 0.92;
+          this.pool.spawnBurst(pr.x, pr.y, 5, '#CBD5E1', 30, 100, 2, 4, 0.18, this.settings.graphicsQuality, 'spark', 0);
+        }
+        if (pr.maxDistance !== undefined && pr.traveledDist >= pr.maxDistance) {
+          this.pool.spawnBurst(pr.x, pr.y, 6, '#94A3B8', 35, 110, 2, 4, 0.2, this.settings.graphicsQuality, 'spark', 0);
+          pr.active = false;
+          continue;
+        }
       }
 
       if (pr.kind === 'diamond_sword') {
@@ -10773,6 +11258,16 @@ export class GameEngine {
             break;
           }
 
+          // Hakari Shutter Doors (C1): projectiles simply shatter the doors without pushing back the shooter!
+          if (target.hakariShutterTimer > 0) {
+            target.hakariShutterTimer = 0;
+            this.playSfx('block');
+            this.pool.spawnBurst(pr.x, pr.y, 16, '#94A3B8', 70, 220, 3, 7, 0.34, this.settings.graphicsQuality, 'shard', 220);
+            this.pool.spawnFloatingText(target.x, target.y - 110, 'CỬA CHỚP VỠ!', '#86EFAC', true, 1.1);
+            pr.active = false;
+            break;
+          }
+
           pr.hitTargets |= targetBit;
 
           if (pr.explodeRadius) {
@@ -10780,11 +11275,26 @@ export class GameEngine {
           } else {
             let hitDmg = pr.damage;
             let hitKbX = pr.knockbackX;
+            let hitKbY = pr.knockbackY;
             let oxRatio = 0;
             if (pr.kind === 'megumi_ox') {
               oxRatio = Math.min(1.8, Math.abs(pr.x - (pr.originX ?? pr.x)) / 340);
               hitDmg = pr.damage * (1 + oxRatio);
               hitKbX = pr.knockbackX * (1 + oxRatio * 0.45);
+            } else if (pr.kind === 'hakari_steel_ball') {
+              const dir = pr.vx >= 0 ? 1 : -1;
+              const isClose =
+                pr.closeKnockbackDist !== undefined && (pr.traveledDist ?? 0) <= pr.closeKnockbackDist;
+              if (isClose) {
+                hitKbX = dir * HAKARI_CONSTANTS.STEEL_BALL_CLOSE_KB_X;
+                hitKbY = HAKARI_CONSTANTS.STEEL_BALL_CLOSE_KB_Y;
+                if (!target.isBlocking) {
+                  this.pool.spawnFloatingText(target.x, target.y - 112, 'HẤT VĂNG! (BI THÉP)', '#86EFAC', true, 1.14);
+                }
+              } else {
+                hitKbX = dir * HAKARI_CONSTANTS.STEEL_BALL_FAR_KB_X;
+                hitKbY = HAKARI_CONSTANTS.STEEL_BALL_FAR_KB_Y;
+              }
             }
             this.applyDamage(
               owner,
@@ -10793,7 +11303,7 @@ export class GameEngine {
               pr.skillId,
               pr.element,
               hitKbX,
-              pr.knockbackY,
+              hitKbY,
               Boolean(pr.forceCrit),
               pr.stunDuration || 0,
               Boolean(pr.guardBreak),
@@ -12225,6 +12735,15 @@ export class GameEngine {
       f.ryuAppetizerCastId = 0;
       f.ryuRageBeamTimer = 0;
       f.ryuPendingCombAfterRage = false;
+      f.hakariShutterTimer = 0;
+      f.hakariClampTimer = 0;
+      f.hakariClampBehindDir = 0;
+      f.hakariPunchFxTimer = 0;
+      f.hakariKickTimer = 0;
+      f.hakariKickStep = 0;
+      f.hakariKickTargetIdx = -1;
+      f.hakariKickCastId = 0;
+      f.hakariJackpotTimer = 0;
     }
     this.raidBlessingCooldown = 9;
     this.resetStageHazards();
@@ -12545,11 +13064,43 @@ export class GameEngine {
     if (f.isRageActive) {
       f.buffs.push({
         id: 'rage',
-        name: f.def.id === 'megumi' ? 'Chimera Shadow Garden' : 'RAGE',
+        name:
+          f.def.id === 'megumi'
+            ? 'Chimera Shadow Garden'
+            : f.def.id === 'hakari'
+              ? 'Idle Death Gamble'
+              : 'RAGE',
         type: 'buff',
         remaining: f.rageRemaining,
         duration: f.def.id === 'sukuna' ? 8.5 : 10,
-        color: f.def.id === 'sukuna' ? '#F43F5E' : f.def.id === 'megumi' ? '#38BDF8' : '#F59E0B',
+        color:
+          f.def.id === 'sukuna'
+            ? '#F43F5E'
+            : f.def.id === 'megumi'
+              ? '#38BDF8'
+              : f.def.id === 'hakari'
+                ? '#4ADE80'
+                : '#F59E0B',
+      });
+    }
+    if (f.hakariShutterTimer > 0) {
+      f.buffs.push({
+        id: 'hakari_shutter',
+        name: 'Shutter Doors',
+        type: 'buff',
+        remaining: f.hakariShutterTimer,
+        duration: HAKARI_CONSTANTS.SHUTTER_DURATION_SEC,
+        color: '#4ADE80',
+      });
+    }
+    if (f.hakariJackpotTimer > 0) {
+      f.buffs.push({
+        id: 'hakari_jackpot',
+        name: 'Độc Đắc (+50 HP/s)',
+        type: 'buff',
+        remaining: f.hakariJackpotTimer,
+        duration: HAKARI_CONSTANTS.JACKPOT_DURATION_SEC,
+        color: '#86EFAC',
       });
     }
     if (f.megumiShadowTimer > 0) {
@@ -12818,6 +13369,10 @@ export class GameEngine {
         f.def.id === 'ryu'
           ? getRyuSkillLocks(this.readRyuState(f))
           : ([false, false, false] as [boolean, boolean, boolean]);
+      const hakariLocks =
+        f.def.id === 'hakari'
+          ? getHakariSkillLocks({ isRageActive: f.isRageActive, hp: f.hp, maxHp: f.maxHp })
+          : ([false, false, false] as [boolean, boolean, boolean]);
       return {
         id: f.def.id,
         name: f.def.name,
@@ -12843,7 +13398,7 @@ export class GameEngine {
         skillsLocked: [
           gojoLocked || boLocked || bananaGreenLocked || bananaRageC1Locked || ryuLocks[0],
           gojoLocked || boLocked || bananaGreenLocked || bananaRageC2Locked || f.copyLockedThisRound || ryuLocks[1],
-          gojoLocked || boLocked || ryuLocks[2],
+          gojoLocked || boLocked || ryuLocks[2] || hakariLocks[2],
         ] as [boolean, boolean, boolean],
         adaptedSkillNames: Array.from(f.adaptedSkills).map(
           (id) => opp.def.skills.find((s) => s.id === id)?.name || id

@@ -1461,6 +1461,37 @@ export class GameRenderer {
       ctx.beginPath();
       ctx.ellipse(len * 0.12, 0, len * 0.65, pr.radius * 0.32, 0, 0, Math.PI * 2);
       ctx.fill();
+    } else if (pr.kind === 'hakari_steel_ball') {
+      ctx.rotate(pr.angle || time * 20);
+      const r = pr.radius;
+      // Motion glint ring
+      ctx.strokeStyle = 'rgba(134, 239, 172, 0.72)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 1.28, 0, Math.PI * 2);
+      ctx.stroke();
+      // Metallic steel sphere body
+      const grad = ctx.createRadialGradient(-r * 0.35, -r * 0.35, r * 0.12, 0, 0, r);
+      grad.addColorStop(0, '#F8FAFC');
+      grad.addColorStop(0.45, '#94A3B8');
+      grad.addColorStop(1, '#334155');
+      ctx.fillStyle = grad;
+      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Subtle light-green pachinko seam glint
+      ctx.strokeStyle = '#4ADE80';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.65, -0.7, 0.7);
+      ctx.stroke();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(-r * 0.3, -r * 0.32, Math.max(1.5, r * 0.24), 0, Math.PI * 2);
+      ctx.fill();
     } else if (pr.kind === 'pan_boomerang') {
       ctx.rotate(time * 18);
       ctx.fillStyle = '#1E293B';
@@ -2670,6 +2701,132 @@ export class GameRenderer {
             ctx.stroke();
           }
         }
+      }
+
+      // Hakari Kinji active VFX: Idle Death Gamble light-green aura, compressed punch burst, Jackpot regen ring
+      if (f.def.id === 'hakari') {
+        if (f.isRageActive) {
+          ctx.save();
+          const pulse = 1 + Math.sin(time * 14) * 0.08;
+          const auraGrad = ctx.createRadialGradient(0, -48, 8, 0, -48, 60 * pulse);
+          auraGrad.addColorStop(0, 'rgba(134, 239, 172, 0.34)');
+          auraGrad.addColorStop(0.6, 'rgba(74, 222, 128, 0.2)');
+          auraGrad.addColorStop(1, 'rgba(74, 222, 128, 0)');
+          ctx.fillStyle = auraGrad;
+          ctx.beginPath();
+          ctx.arc(0, -48, 60 * pulse, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#86EFAC';
+          ctx.lineWidth = 2.5;
+          ctx.setLineDash([10, 8]);
+          ctx.beginPath();
+          ctx.arc(0, -48, 46 * pulse, time * 4, time * 4 + Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+        }
+        if (f.hakariPunchFxTimer > 0) {
+          const tNorm = Math.min(1, f.hakariPunchFxTimer / 0.28);
+          ctx.save();
+          ctx.fillStyle = `rgba(134, 239, 172, ${0.45 * tNorm})`;
+          ctx.strokeStyle = '#4ADE80';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(14, -52);
+          ctx.lineTo(74 + (1 - tNorm) * 28, -52 - 18 * tNorm);
+          ctx.lineTo(86 + (1 - tNorm) * 32, -52);
+          ctx.lineTo(74 + (1 - tNorm) * 28, -52 + 18 * tNorm);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(16, -52);
+          ctx.lineTo(80 + (1 - tNorm) * 28, -52);
+          ctx.stroke();
+          ctx.restore();
+        }
+        if (f.hakariJackpotTimer > 0) {
+          ctx.save();
+          const jpPulse = 1 + Math.sin(time * 10) * 0.06;
+          ctx.strokeStyle = '#4ADE80';
+          ctx.lineWidth = 3.2;
+          ctx.beginPath();
+          ctx.ellipse(0, -10, 40 * jpPulse, 11 * jpPulse, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.strokeStyle = '#DCFCE7';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.ellipse(0, -76, 30 * jpPulse, 7 * jpPulse, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // Hakari Shutter Doors defensive shield (normal C1)
+      if (f.hakariShutterTimer > 0) {
+        const drawShutterDoor = (dx: number, w: number, h: number) => {
+          ctx.fillStyle = 'rgba(148, 163, 184, 0.88)';
+          ctx.strokeStyle = '#4ADE80';
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.roundRect(dx - w / 2, -h, w, h, 3);
+          ctx.fill();
+          ctx.stroke();
+          // Horizontal metallic shutter slats
+          ctx.strokeStyle = '#334155';
+          ctx.lineWidth = 1.6;
+          for (let sy = -h + 10; sy < -6; sy += 9) {
+            ctx.beginPath();
+            ctx.moveTo(dx - w / 2 + 2, sy);
+            ctx.lineTo(dx + w / 2 - 2, sy);
+            ctx.stroke();
+          }
+          // Glowing green hazard trim strip
+          ctx.fillStyle = '#86EFAC';
+          ctx.fillRect(dx - w / 2 + 2, -h + 3, w - 4, 4);
+        };
+        ctx.save();
+        drawShutterDoor(28, 12, 86);
+        drawShutterDoor(-28, 12, 86);
+        ctx.restore();
+      }
+
+      // Hakari clamping shutter doors on ANY enemy (normal C3 clamp both sides; Rage C2 both doors stacked behind target in world coords)
+      if (f.hakariClampTimer > 0) {
+        ctx.save();
+        ctx.scale(f.facing, 1); // un-flip so hakariClampBehindDir aligns with world X
+        const drawClampDoor = (dx: number, w: number, h: number) => {
+          ctx.fillStyle = 'rgba(71, 85, 105, 0.92)';
+          ctx.strokeStyle = '#4ADE80';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.roundRect(dx - w / 2, -h, w, h, 3);
+          ctx.fill();
+          ctx.stroke();
+          ctx.strokeStyle = '#1E293B';
+          ctx.lineWidth = 1.8;
+          for (let sy = -h + 10; sy < -6; sy += 10) {
+            ctx.beginPath();
+            ctx.moveTo(dx - w / 2 + 2, sy);
+            ctx.lineTo(dx + w / 2 - 2, sy);
+            ctx.stroke();
+          }
+          ctx.fillStyle = '#86EFAC';
+          ctx.fillRect(dx - w / 2 + 2, -h + 4, w - 4, 4);
+        };
+        if (f.hakariClampBehindDir === 1 || f.hakariClampBehindDir === -1) {
+          // Rage C2: Two shutter doors stacked behind enemy blocking their flight path
+          const dir = f.hakariClampBehindDir;
+          drawClampDoor(dir * 26, 12, 96);
+          drawClampDoor(dir * 42, 12, 96);
+        } else {
+          // Normal C3: Shutters clamping tightly on both sides of enemy torso
+          drawClampDoor(-22, 12, 90);
+          drawClampDoor(22, 12, 90);
+        }
+        ctx.restore();
       }
 
       // Protective / Counter Overlays
@@ -4805,6 +4962,53 @@ export class GameRenderer {
         break;
       }
 
+      case 'hakari': {
+        // Kinji Hakari (Jujutsu Kaisen): white open jacket/shirt over dark Jujutsu trousers, spiky blonde hair with dark roots, light-green cursed energy accents
+        drawLegs('#0F172A', '#334155');
+        // Open dark-violet/slate Jujutsu jacket over crisp white shirt
+        drawTorso(35, 38, '#1E293B');
+        ctx.fillStyle = '#F8FAFC';
+        ctx.fillRect(-9, -62 + bob, 18, 25);
+        // Subtle green cursed energy lapel / Idle Death Gamble glow
+        ctx.fillStyle = isRage ? '#4ADE80' : '#86EFAC';
+        ctx.fillRect(-11, -63 + bob, 3, 26);
+        ctx.fillRect(8, -63 + bob, 3, 26);
+        // Belt buckle
+        ctx.fillStyle = '#94A3B8';
+        ctx.fillRect(-16, -37 + bob, 32, 5);
+        ctx.fillStyle = isRage ? '#4ADE80' : '#E2E8F0';
+        ctx.fillRect(-4, -38 + bob, 8, 7);
+
+        drawHead(14, '#FDE6C4', -2);
+        // Dark shaved/undercut hair base
+        ctx.fillStyle = '#1E293B';
+        ctx.fillRect(-13, -80 + bob, 25, 8);
+        // Iconic spiky blonde hair tufts on top
+        ctx.fillStyle = '#FACC15';
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(-14, -77 + bob);
+        ctx.lineTo(-17, -89 + bob);
+        ctx.lineTo(-7, -84 + bob);
+        ctx.lineTo(-3, -95 + bob);
+        ctx.lineTo(5, -86 + bob);
+        ctx.lineTo(13, -93 + bob);
+        ctx.lineTo(18, -81 + bob);
+        ctx.lineTo(12, -76 + bob);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Confident smirk & glowing green eyes during Idle Death Gamble
+        ctx.fillStyle = isRage ? '#4ADE80' : '#0F172A';
+        ctx.fillRect(4, -73 + bob, 5, 3);
+        ctx.fillStyle = '#F8FAFC';
+        ctx.fillRect(5, -66 + bob, 7, 2);
+        // Arms with light-green cursed energy aura wrap when enraged
+        drawArm('#FDE6C4', isRage ? '#4ADE80' : '#86EFAC');
+        break;
+      }
+
       case 'boss_void_emperor': {
         // Hắc Đế Hư Không: Armored dark sovereign cloak, horned crown, glowing void runes & abyss blade
         drawLegs('#1E1B4B', '#090D14');
@@ -5792,6 +5996,36 @@ export class GameRenderer {
         ctx.beginPath();
         ctx.ellipse(28, 0, 48, 10, 0, 0, Math.PI * 2);
         ctx.fill();
+        break;
+      }
+
+      case 'hakari': {
+        // Idle Death Gamble: green glowing pachinko shutter doors + "777" jackpot emblem
+        ctx.fillStyle = 'rgba(74, 222, 128, 0.3)';
+        ctx.beginPath();
+        ctx.arc(0, 0, 84, 0, Math.PI * 2);
+        ctx.fill();
+        // Left & right metallic shutter doors
+        for (const sx of [-38, 38]) {
+          ctx.fillStyle = '#475569';
+          ctx.strokeStyle = '#86EFAC';
+          ctx.lineWidth = 4;
+          ctx.fillRect(sx - 18, -56, 36, 112);
+          ctx.strokeRect(sx - 18, -56, 36, 112);
+          ctx.strokeStyle = '#1E293B';
+          ctx.lineWidth = 3;
+          for (let sy = -42; sy <= 42; sy += 14) {
+            ctx.beginPath();
+            ctx.moveTo(sx - 15, sy);
+            ctx.lineTo(sx + 15, sy);
+            ctx.stroke();
+          }
+        }
+        ctx.fillStyle = '#86EFAC';
+        ctx.font = '900 38px "Barlow Condensed", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('777', 0, 2);
         break;
       }
 

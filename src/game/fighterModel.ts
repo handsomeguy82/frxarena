@@ -276,6 +276,17 @@ export interface FighterEntity {
   ryuRageBeamTimer: number;
   ryuPendingCombAfterRage: boolean;
 
+  // Hakari (Jujutsu Kaisen) Idle Death Gamble & Shutter Doors State
+  hakariShutterTimer: number; // C1 defensive shutter doors (melee pushback, projectile shatter)
+  hakariClampTimer: number; // C3 / Rage C2 visual shutter clamp on enemy
+  hakariClampBehindDir: 1 | -1 | 0; // 0 = clamp both sides (C3), 1/-1 = shutters behind target (Rage C2)
+  hakariPunchFxTimer: number; // Rage C1 compressed cursed energy punch aura
+  hakariKickTimer: number; // Rage C2 leap kick through shutter doors sequence
+  hakariKickStep: number; // 0 = waiting for door impact, 1 = flying kick launched
+  hakariKickTargetIdx: number; // Target fighter index for Rage C2
+  hakariKickCastId: number;
+  hakariJackpotTimer: number; // Rage C3 continuous 50 HP/s regen
+
   // Match Stats
   roundsWon: number;
   damageDealt: number;

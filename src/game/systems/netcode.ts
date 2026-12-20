@@ -3,6 +3,7 @@ import type { NetcodeStats, RemoteInputFlags } from '../types';
 
 export interface PredictedInputEntry {
   seq: number;
+  at: number;
   dt: number;
   flags: RemoteInputFlags;
   facing: 1 | -1;
@@ -44,6 +45,7 @@ export class RollbackNetcode {
     }
     this.pendingInputs.push({
       seq,
+      at: typeof performance !== 'undefined' ? performance.now() : Date.now(),
       dt: Math.min(0.05, Math.max(0.008, dt)),
       flags: { ...flags },
       facing,
@@ -114,11 +116,21 @@ export class RollbackNetcode {
     localFighter: FighterEntity,
     groundY: number,
     worldWidth: number,
-    gravityScale: number
+    gravityScale: number,
+    rttMs?: number | null
   ): { x: number; y: number } {
     if (typeof authAckSeq === 'number' && authAckSeq >= 0) {
       this.lastConfirmedSeq = Math.max(this.lastConfirmedSeq, authAckSeq);
-      this.pendingInputs = this.pendingInputs.filter((p) => p.seq > this.lastConfirmedSeq);
+      // Frames keep the same seq while a key is held, so `seq > ack` would wipe frames the
+      // server has NOT simulated yet. Entries with seq < ack are certainly confirmed; for the
+      // rest, the snapshot only reflects inputs sent up to ~RTT ago, so keep newer frames.
+      const nowT = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const hasRtt = typeof rttMs === 'number' && Number.isFinite(rttMs) && rttMs > 0;
+      const cutoff = nowT - (hasRtt ? Math.min(400, rttMs as number) : 0);
+      this.pendingInputs = this.pendingInputs.filter((p) => {
+        if (p.seq < this.lastConfirmedSeq) return false;
+        return hasRtt ? p.at > cutoff : p.seq > this.lastConfirmedSeq;
+      });
     } else if (this.pendingInputs.length > 6) {
       // Without explicit ack sequence, keep only the newest ~2-3 frames for conservative rollback
       this.pendingInputs.splice(0, this.pendingInputs.length - 3);

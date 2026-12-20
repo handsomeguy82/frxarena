@@ -160,6 +160,7 @@ const ALLOWED_CHARS = new Set([
   'chou',
   'goku',
   'ryu',
+  'hakari',
 ]);
 
 const ALLOWED_ACCESSORIES = new Set([

@@ -1000,6 +1000,12 @@ export interface NetFighterState {
   ryuGraniteChargeTimer?: number;
   ryuUnsatisfiedTimer?: number;
   ryuRageBeamTimer?: number;
+  hakariShutterTimer?: number;
+  hakariClampTimer?: number;
+  hakariClampBehindDir?: 1 | -1 | 0;
+  hakariPunchFxTimer?: number;
+  hakariKickTimer?: number;
+  hakariJackpotTimer?: number;
   strangeIllusion?: {
     timer: number;
     centerX: number;

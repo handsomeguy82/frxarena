@@ -1557,6 +1557,77 @@ export const CHARACTERS: CharacterDef[] = [
       },
     ],
   },
+  {
+    id: 'hakari',
+    name: 'Hakari',
+    title: 'Kinji Hakari · Sòng Bạc Tử Thần',
+    archetype: 'Cửa Chớp · Đấu Sĩ · Độc Đắc',
+    category: 'shop',
+    price: 760,
+    primaryColor: '#4ADE80',
+    secondaryColor: '#0F172A',
+    accentColor: '#86EFAC',
+    isMetallic: false,
+    stats: {
+      hp: 1480,
+      damage: 47,
+      defense: 21,
+      speed: 365,
+      critRate: 0.21,
+      jumpForce: 710,
+      weight: 1.05,
+    },
+    passiveName: 'Vận May Cờ Bạc',
+    passiveDesc:
+      'Tỷ lệ Chí mạng tự nhiên cao (21%). Chiêu 3 kẹp cửa chớp tự động chuyển đòn đánh thường sang đòn thứ 3 (đòn hất tung) để nối combo.',
+    rageName: 'Idle Death Gamble',
+    rageDesc:
+      'Bao phủ aura nguyền lực xanh lá nhạt trong 10s và biến đổi cả 3 chiêu: [C1 Đấm nén nguyền lực · PHÁ BLOCK] · [C2 Đá phải mạnh xuyên cửa chớp · PHÁ BLOCK] · [C3 Hồi máu 50 HP/s, khóa cho đến khi HP ≤ 10%].',
+    skills: [
+      {
+        id: 'hakari_shutter_doors',
+        slot: 0,
+        name: 'Shutter Doors',
+        rageName: 'Đấm Nén Nguyền Lực',
+        cooldown: 5.8,
+        damage: 0,
+        element: 'physical',
+        description:
+          'Triệu hồi cửa chớp phòng thủ (2s). Bị đánh cận chiến: đẩy lùi kẻ địch. Bị trúng đạn: cửa chặn đạn rồi vỡ.',
+        rageDescription:
+          'Tụ năng lượng xanh lá nhạt sắc bén vào nắm đấm rồi đấm mạnh (128 DMG), hất bay đối thủ, PHÁ BLOCK & Choáng (0.9s).',
+        color: '#4ADE80',
+      },
+      {
+        id: 'hakari_steel_ball',
+        slot: 1,
+        name: 'Steel Ball',
+        rageName: 'Đá Phải Mạnh',
+        cooldown: 4.2,
+        damage: 72,
+        element: 'physical',
+        description:
+          'Búng viên bi thép bay tối đa 15% độ dài map (có thể nảy mặt sàn/tường/platform trong giới hạn tầm bay). Trúng địch gây Choáng ngắn; nếu ≤ 5% độ dài map sẽ hất văng! (Có thể block)',
+        rageDescription:
+          'Cú đá uy lực (148 DMG): khi trúng sẽ triệu hồi 2 cửa chớp sau lưng địch chặn đường bay, sau đó nhảy đạp xuyên cửa hất địch về hướng họ đang nhìn! PHÁ BLOCK & Choáng.',
+        color: '#94A3B8',
+      },
+      {
+        id: 'hakari_shutter_pachinko',
+        slot: 2,
+        name: 'Shutters Pachinko',
+        rageName: 'Độc Đắc Hồi Sinh',
+        cooldown: 7.5,
+        damage: 88,
+        element: 'chaos',
+        description:
+          'Triệu hồi hai cửa chớp kẹp thân địch từ tối đa 25% độ dài map (88 DMG), làm địch đứng yên (1.15s) và chuyển Hakari sang đòn đánh thường thứ 3. (Có thể block)',
+        rageDescription:
+          'BỊ KHÓA cho đến khi HP ≤ 10%. Khi kích hoạt sẽ hồi máu liên tục 50 HP/s trong 8 giây!',
+        color: '#86EFAC',
+      },
+    ],
+  },
 ];
 
 export { RAID_BOSS_DEF, RAID_BOSS_ID };

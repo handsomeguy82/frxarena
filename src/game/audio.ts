@@ -939,6 +939,12 @@ class SoundEngine {
       ryu_granite_blast: ['sawtooth', 285, 84, 0.26, 'square', 1.6, 820, 0.24, 1, 0],
       ryu_unsatisfied: ['sawtooth', 940, 112, 0.24, 'square', 1.8, 2800, 0.18, 3, 0.07],
       ryu_appetizer: ['triangle', 680, 195, 0.15, 'sawtooth', 1.5, 1900, 0.11, 3, 0.06],
+      // 26. Hakari
+      hakari_shutter_doors: ['square', 220, 92, 0.16, 'triangle', 1.35, 1150, 0.14, 2, 0.06],
+      hakari_steel_ball: ['triangle', 1080, 420, 0.11, 'sine', 1.75, 3200, 0.08, 1, 0],
+      hakari_shutter_pachinko: ['square', 460, 110, 0.18, 'sawtooth', 1.5, 1900, 0.14, 2, 0.055],
+      hakari_compressed_punch: ['sawtooth', 260, 58, 0.28, 'square', 1.8, 1400, 0.22, 1, 0],
+      hakari_heavy_kick: ['sawtooth', 310, 48, 0.3, 'triangle', 1.6, 980, 0.26, 2, 0.08],
     };
 
     // Deterministic hash fallback if a future skill ID is added without a hand-crafted entry
