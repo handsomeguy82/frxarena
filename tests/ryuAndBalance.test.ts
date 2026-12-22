@@ -217,15 +217,24 @@ describe('Economy, Cosmetics, Accessory Slots & Skin Buff Balance', () => {
     }
   });
 
-  it('caps skin buffs and max spread across ALL skins at <= 5%', () => {
-    assert.equal(SKIN_BALANCE.MAX_BUFF_PCT, 0.05);
-    assert.equal(SKIN_BALANCE.MAX_SKIN_BUFF_SPREAD, 0.05);
+  it('assigns exact per-stat skin buffs by rarity (1% / 2% / 3% / 5% / 7%)', () => {
+    assert.equal(SKIN_BALANCE.MAX_BUFF_PCT, 0.07);
+    const expectedByRarity: Record<string, number> = {
+      common: 0.01,
+      rare: 0.02, // Uncommon
+      epic: 0.03, // Rare
+      legendary: 0.05, // Legend
+      mythical: 0.07, // Mythical
+    };
     for (const skin of CHARACTER_SKINS) {
-      const total = getSkinTotalBuffValue(skin);
-      assert.ok(total <= 0.05 + 1e-9, `Skin ${skin.id} exceeds 5% cap: ${total}`);
+      const expected = expectedByRarity[skin.rarity];
+      assert.equal(skin.buffValue, expected, `Skin ${skin.id} primary buff mismatch`);
+      for (const b of skin.buffs) {
+        assert.equal(b.value, expected, `Skin ${skin.id} stat ${b.stat} buff mismatch`);
+      }
     }
     const spread = getSkinMaxBuffSpread(CHARACTER_SKINS);
-    assert.ok(spread <= 0.05 + 1e-9, `Skin buff spread exceeds 5%: ${spread}`);
+    assert.ok(spread <= SKIN_BALANCE.MAX_SKIN_BUFF_SPREAD + 1e-9, `Skin buff spread exceeds max: ${spread}`);
   });
 
   it('provides pure coin-buyable cosmetics across all 3 categories with unique IDs', () => {

@@ -1185,6 +1185,20 @@ export class GameEngine {
       hakariKickTargetIdx: -1,
       hakariKickCastId: 0,
       hakariJackpotTimer: 0,
+      luffyGear4Timer: 0,
+      luffyStretchTimer: 0,
+      luffyStretchTargetX: 0,
+      luffyStretchTargetY: 0,
+      luffyGatlingTimer: 0,
+      luffyGatlingTicks: 0,
+      luffyGatlingTargetIdx: -1,
+      luffyGatlingCastId: 0,
+      luffyBoltCatchTimer: 0,
+      luffyBoltStep: 0,
+      luffyBoltTargetIdx: -1,
+      luffyBoltCastId: 0,
+      luffyGiantPunchTimer: 0,
+      luffyWallSlamTimer: 0,
       roundsWon: 0,
       damageDealt: 0,
       maxCombo: 0,
@@ -2211,6 +2225,14 @@ export class GameEngine {
         hakariPunchFxTimer: r2(f.hakariPunchFxTimer),
         hakariKickTimer: r2(f.hakariKickTimer),
         hakariJackpotTimer: r2(f.hakariJackpotTimer),
+        luffyGear4Timer: r2(f.luffyGear4Timer),
+        luffyStretchTimer: r2(f.luffyStretchTimer),
+        luffyStretchTargetX: Math.round(f.luffyStretchTargetX),
+        luffyStretchTargetY: Math.round(f.luffyStretchTargetY),
+        luffyGatlingTimer: r2(f.luffyGatlingTimer),
+        luffyBoltCatchTimer: r2(f.luffyBoltCatchTimer),
+        luffyGiantPunchTimer: r2(f.luffyGiantPunchTimer),
+        luffyWallSlamTimer: r2(f.luffyWallSlamTimer),
         strangeIllusion:
           f.strangeIllusionTimer > 0
             ? {
@@ -2432,6 +2454,14 @@ export class GameEngine {
     if (nf.hakariPunchFxTimer) out.hakariPunchFxTimer = nf.hakariPunchFxTimer;
     if (nf.hakariKickTimer) out.hakariKickTimer = nf.hakariKickTimer;
     if (nf.hakariJackpotTimer) out.hakariJackpotTimer = nf.hakariJackpotTimer;
+    if (nf.luffyGear4Timer) out.luffyGear4Timer = nf.luffyGear4Timer;
+    if (nf.luffyStretchTimer) out.luffyStretchTimer = nf.luffyStretchTimer;
+    if (nf.luffyStretchTargetX !== undefined) out.luffyStretchTargetX = nf.luffyStretchTargetX;
+    if (nf.luffyStretchTargetY !== undefined) out.luffyStretchTargetY = nf.luffyStretchTargetY;
+    if (nf.luffyGatlingTimer) out.luffyGatlingTimer = nf.luffyGatlingTimer;
+    if (nf.luffyBoltCatchTimer) out.luffyBoltCatchTimer = nf.luffyBoltCatchTimer;
+    if (nf.luffyGiantPunchTimer) out.luffyGiantPunchTimer = nf.luffyGiantPunchTimer;
+    if (nf.luffyWallSlamTimer) out.luffyWallSlamTimer = nf.luffyWallSlamTimer;
     if (nf.strangeIllusion) out.strangeIllusion = nf.strangeIllusion;
     if (nf.activeBeam) out.activeBeam = nf.activeBeam;
     if (nf.copiedSkillName) out.copiedSkillName = nf.copiedSkillName;
@@ -2776,6 +2806,14 @@ export class GameEngine {
       f.hakariPunchFxTimer = nf.hakariPunchFxTimer ?? 0;
       f.hakariKickTimer = nf.hakariKickTimer ?? 0;
       f.hakariJackpotTimer = nf.hakariJackpotTimer ?? 0;
+      f.luffyGear4Timer = nf.luffyGear4Timer ?? 0;
+      f.luffyStretchTimer = nf.luffyStretchTimer ?? 0;
+      f.luffyStretchTargetX = nf.luffyStretchTargetX ?? 0;
+      f.luffyStretchTargetY = nf.luffyStretchTargetY ?? 0;
+      f.luffyGatlingTimer = nf.luffyGatlingTimer ?? 0;
+      f.luffyBoltCatchTimer = nf.luffyBoltCatchTimer ?? 0;
+      f.luffyGiantPunchTimer = nf.luffyGiantPunchTimer ?? 0;
+      f.luffyWallSlamTimer = nf.luffyWallSlamTimer ?? 0;
       f.strangeIllusionTimer = nf.strangeIllusion?.timer || 0;
       f.strangeIllusionCenterX = nf.strangeIllusion?.centerX || 0;
       f.strangeIllusionCenterY = nf.strangeIllusion?.centerY || 0;
@@ -2908,8 +2946,10 @@ export class GameEngine {
       };
     });
 
-    if (Array.isArray(snapshot.brokenPlatforms)) {
-      this.platformBrokenTimers = snapshot.brokenPlatforms;
+    if (Array.isArray(snapshot.brokenPlatforms) && snapshot.brokenPlatforms.length > 0) {
+      this.platformBrokenTimers = snapshot.brokenPlatforms.map((t) => (t > 0.01 ? t : 0));
+    } else if (this.platformBrokenTimers.some((t) => t > 0)) {
+      this.platformBrokenTimers = this.map.platforms.map(() => 0);
     }
     if (Array.isArray(snapshot.vineAngles)) {
       this.vineStates = snapshot.vineAngles.map((a) => ({ angle: a, angularVel: 0 }));
@@ -3894,6 +3934,10 @@ export class GameEngine {
     f.hakariClampTimer = Math.max(0, f.hakariClampTimer - dt);
     if (f.hakariClampTimer <= 0) f.hakariClampBehindDir = 0;
     f.hakariPunchFxTimer = Math.max(0, f.hakariPunchFxTimer - dt);
+    f.luffyGear4Timer = Math.max(0, f.luffyGear4Timer - dt);
+    f.luffyStretchTimer = Math.max(0, f.luffyStretchTimer - dt);
+    f.luffyGiantPunchTimer = Math.max(0, f.luffyGiantPunchTimer - dt);
+    f.luffyWallSlamTimer = Math.max(0, f.luffyWallSlamTimer - dt);
     f.binhReflectCooldown = Math.max(0, f.binhReflectCooldown - dt);
     if (f.def.id === 'banana_guy') {
       if (f.bananaBodyMissing && f.skillCooldowns[0] <= 0) {
@@ -4354,6 +4398,121 @@ export class GameEngine {
       if (f.hakariKickTimer <= 0) {
         f.hakariKickStep = 0;
         f.hakariKickTargetIdx = -1;
+      }
+    }
+
+    // Luffy C2: Jet Gatling Blitz (multi-hit rapid barrage behind target + final knockback)
+    if (f.luffyGatlingTimer > 0 && f.hp > 0) {
+      f.luffyGatlingTimer = Math.max(0, f.luffyGatlingTimer - dt);
+      f.actionLockTimer = Math.max(f.actionLockTimer, f.luffyGatlingTimer);
+      const target = this.fighters[f.luffyGatlingTargetIdx];
+      const elapsed = 0.56 - f.luffyGatlingTimer;
+      const desiredTicks = Math.min(5, Math.floor(elapsed / 0.1) + 1);
+      while (f.luffyGatlingTicks < desiredTicks && target && target.hp > 0) {
+        f.luffyGatlingTicks += 1;
+        const isLast = f.luffyGatlingTicks >= 5;
+        f.facing = target.x >= f.x ? 1 : -1;
+        const mult = f.baseDamage / 48;
+        this.pool.spawnBurst(
+          target.x - f.facing * 12,
+          target.y - 46 + (Math.random() - 0.5) * 28,
+          isLast ? 14 : 6,
+          isLast ? '#FACC15' : '#EF4444',
+          70,
+          240,
+          3,
+          7,
+          0.24,
+          this.settings.graphicsQuality,
+          'spark',
+          0
+        );
+        this.playSfx(isLast ? 'heavy' : 'punch');
+        this.applyDamage(
+          f,
+          target,
+          (isLast ? 34 : 21) * mult,
+          'luffy_gatling_blitz',
+          'physical',
+          isLast ? f.facing * 680 : f.facing * 90,
+          isLast ? -280 : -40,
+          isLast,
+          isLast ? 0.75 : 0.28,
+          true,
+          false,
+          f.luffyGatlingCastId
+        );
+      }
+      if (f.luffyGatlingTimer <= 0) {
+        f.luffyGatlingTicks = 0;
+        f.luffyGatlingTargetIdx = -1;
+      }
+    }
+
+    // Luffy Rage C1: Jump into sky -> wait 1.0s -> lightning strikes & Luffy catches -> throws auto-aim at opponent!
+    if (f.luffyBoltCatchTimer > 0 && f.hp > 0) {
+      f.luffyBoltCatchTimer = Math.max(0, f.luffyBoltCatchTimer - dt);
+      f.actionLockTimer = Math.max(f.actionLockTimer, f.luffyBoltCatchTimer);
+      // Keep Luffy floating at jump apex while waiting for the bolt and catching it
+      if (f.luffyBoltCatchTimer > 0.25 && f.vy > 0) {
+        f.vy = 0;
+        f.vx = 0;
+      }
+      // Step 0 -> 1 (1.0s after jump): Lightning strikes down & Luffy catches it!
+      if (f.luffyBoltStep === 0 && f.luffyBoltCatchTimer <= 0.5) {
+        f.luffyBoltStep = 1;
+        this.playSfx('thunder');
+        this.triggerShake(10, 0.24);
+        this.triggerFlash('#FEF08A', 0.16);
+        this.pool.spawnBurst(f.x, f.y - 68, 22, '#FEF08A', 90, 290, 4, 9, 0.42, this.settings.graphicsQuality, 'spark', 0);
+        this.pool.spawnFloatingText(f.x, f.y - 122, 'BẮT TRỌN SẤM SÉT!', '#FEF08A', true, 1.24);
+      }
+      // Step 1 -> 2 (0.25s after catch): Throw the caught lightning bolt auto-aim at opponent!
+      if (f.luffyBoltStep === 1 && f.luffyBoltCatchTimer <= 0.25) {
+        f.luffyBoltStep = 2;
+        const target =
+          this.fighters[f.luffyBoltTargetIdx] ||
+          this.getEnemies(f, true).sort((a, b) => Math.abs(a.x - f.x) - Math.abs(b.x - f.x))[0];
+        this.playSfx('electric');
+        this.triggerShake(8, 0.18);
+        this.pool.spawnBurst(f.x, f.y - 54, 14, '#FFFFFF', 80, 260, 3, 7, 0.3, this.settings.graphicsQuality, 'spark', 0);
+        this.pool.spawnFloatingText(f.x, f.y - 118, 'NÉM SÉT!', '#FDE047', true, 1.2);
+        const startX = f.x;
+        const startY = f.y - 54;
+        const tx = target ? target.x : f.x + f.facing * 520;
+        const ty = target ? target.y - 46 : startY;
+        const angle = Math.atan2(ty - startY, tx - startX);
+        const spd = 1120;
+        f.facing = tx >= f.x ? 1 : -1;
+        this.pool.spawnProjectile({
+          id: this.nextUid('luffy_bolt'),
+          ownerIndex: f.index,
+          skillId: 'luffy_bajrang_bolt',
+          castId: f.luffyBoltCastId || ++this.skillCastSeq,
+          element: 'electric',
+          x: startX,
+          y: startY,
+          vx: Math.cos(angle) * spd,
+          vy: Math.sin(angle) * spd,
+          radius: 20,
+          damage: 152 * (f.baseDamage / 48),
+          knockbackX: f.facing * 520,
+          knockbackY: -260,
+          life: 1.5,
+          maxLife: 1.5,
+          color: '#FEF08A',
+          kind: 'lightning_bolt',
+          gravity: 0,
+          bounces: 0,
+          piercing: false,
+          angle,
+          stunDuration: 0.9,
+          guardBreak: true,
+        });
+      }
+      if (f.luffyBoltCatchTimer <= 0) {
+        f.luffyBoltStep = 0;
+        f.luffyBoltTargetIdx = -1;
       }
     }
 
@@ -9158,6 +9317,188 @@ export class GameEngine {
         }
         break;
       }
+
+      // 27. LUFFY (Monkey D. Luffy · Rubber / Gear 4 / Gear 5)
+      case 'luffy': {
+        const dmgMult = extraMult * (f.baseDamage / 48);
+        const nearestEnemy = this.getEnemies(f, true)
+          .filter((e) => e.hp > 0 && e.megumiShadowTimer <= 0)
+          .sort((a, b) => Math.abs(a.x - f.x) - Math.abs(b.x - f.x))[0];
+
+        if (slot === 0) {
+          if (f.isRageActive) {
+            // Rage C1: Jump into sky -> wait 1.0s -> lightning strikes Luffy -> catches & throws auto-aim lightning bolt (guardBreak)
+            f.skillCooldowns[0] = 5.2 * f.cdrFactor;
+            f.luffyBoltCatchTimer = 1.5;
+            f.luffyBoltStep = 0;
+            f.luffyBoltTargetIdx = nearestEnemy ? nearestEnemy.index : -1;
+            f.luffyBoltCastId = castId;
+            f.actionLockTimer = 1.5;
+            f.vy = -640;
+            f.vx = 0;
+            f.grounded = false;
+            this.playSfx('jump');
+            this.pool.spawnFloatingText(f.x, f.y - 118, 'GOMU NO KAMINARI!', '#FEF08A', true, 1.2);
+          } else {
+            // Normal C1: Gomu Gomu Rocket (auto-aim stretch arm latches onto enemy, pulls body to slam them: guardBreak + stun)
+            f.skillCooldowns[0] = 5.4 * f.cdrFactor;
+            f.actionLockTimer = 0.34;
+            this.playSfx('dash');
+            if (nearestEnemy) {
+              f.facing = nearestEnemy.x >= f.x ? 1 : -1;
+              f.luffyStretchTimer = 0.38;
+              f.luffyStretchTargetX = nearestEnemy.x;
+              f.luffyStretchTargetY = nearestEnemy.y - 46;
+              // Pull Luffy directly into opponent!
+              const destX = Math.max(
+                48,
+                Math.min(this.map.worldWidth - 48, nearestEnemy.x - f.facing * 42)
+              );
+              this.pool.spawnBurst(f.x, f.y - 46, 12, '#EF4444', 60, 210, 3, 7, 0.28, this.settings.graphicsQuality, 'spark', 0);
+              f.x = destX;
+              f.y = nearestEnemy.y;
+              f.vx = f.facing * 180;
+              this.triggerShake(8, 0.2);
+              this.playSfx('heavy');
+              this.pool.spawnFloatingText(nearestEnemy.x, nearestEnemy.y - 112, 'GOMU ROCKET!', '#EF4444', true, 1.15);
+              this.applyDamage(
+                f,
+                nearestEnemy,
+                96 * dmgMult,
+                'luffy_gomu_rocket',
+                'physical',
+                f.facing * 420,
+                -220,
+                false,
+                0.95,
+                true,
+                false,
+                castId
+              );
+            } else {
+              f.luffyStretchTimer = 0.3;
+              f.luffyStretchTargetX = Math.max(48, Math.min(this.map.worldWidth - 48, f.x + f.facing * 320));
+              f.luffyStretchTargetY = f.y - 46;
+              f.vx = f.facing * 520;
+              this.pool.spawnFloatingText(f.x, f.y - 102, 'GOMU ROCKET!', '#EF4444', false, 1.0);
+            }
+          }
+        } else if (slot === 1) {
+          if (f.isRageActive) {
+            // Rage C2: Giant inflated fist dash punch (guardBreak!)
+            f.skillCooldowns[1] = 5.8 * f.cdrFactor;
+            f.luffyGiantPunchTimer = 0.44;
+            f.actionLockTimer = 0.36;
+            if (nearestEnemy && Math.abs(nearestEnemy.x - f.x) < 620) {
+              f.facing = nearestEnemy.x >= f.x ? 1 : -1;
+            }
+            f.vx = f.facing * 760;
+            this.playSfx('heavy');
+            this.triggerShake(11, 0.26);
+            this.pool.spawnBurst(f.x + f.facing * 58, f.y - 48, 22, '#FACC15', 90, 290, 4, 9, 0.38, this.settings.graphicsQuality, 'spark', 0);
+            this.pool.spawnFloatingText(f.x, f.y - 122, 'BAJRANG PUNCH!', '#FEF08A', true, 1.28);
+            f.activeHitbox = {
+              active: true,
+              offsetX: f.facing * 92,
+              offsetY: -50,
+              w: 165,
+              h: 112,
+              damage: 165 * dmgMult,
+              knockbackX: f.facing * 740,
+              knockbackY: -290,
+              isLauncher: true,
+              isHeavy: true,
+              skillId: 'luffy_giant_punch',
+              element: 'physical',
+              hitDelivered: false,
+              stunDuration: 0.9,
+              guardBreak: true,
+              castId,
+            };
+          } else {
+            // Normal C2: Dash behind enemy + rapid punch barrage + knockback (guardBreak + stun)
+            f.skillCooldowns[1] = 6.2 * f.cdrFactor;
+            this.playSfx('dash');
+            if (nearestEnemy) {
+              const behindDir = nearestEnemy.facing === 1 ? -1 : 1;
+              const destX = Math.max(
+                52,
+                Math.min(this.map.worldWidth - 52, nearestEnemy.x + behindDir * 54)
+              );
+              this.pool.spawnBurst(f.x, f.y - 46, 10, '#F59E0B', 50, 180, 3, 6, 0.24, this.settings.graphicsQuality, 'smoke', 0);
+              f.x = destX;
+              f.y = nearestEnemy.y;
+              f.facing = nearestEnemy.x >= f.x ? 1 : -1;
+              f.vx = 0;
+              f.luffyGatlingTimer = 0.56;
+              f.luffyGatlingTicks = 0;
+              f.luffyGatlingTargetIdx = nearestEnemy.index;
+              f.luffyGatlingCastId = castId;
+              f.actionLockTimer = 0.56;
+              this.pool.spawnFloatingText(f.x, f.y - 114, 'JET GATLING!', '#F59E0B', true, 1.18);
+            } else {
+              f.vx = f.facing * 560;
+              f.actionLockTimer = 0.24;
+              this.pool.spawnFloatingText(f.x, f.y - 102, 'JET GATLING!', '#F59E0B', false, 1.0);
+            }
+          }
+        } else {
+          if (f.isRageActive) {
+            // Rage C3: Blink in front of enemy, grab & slam them into the wall (damage + stun, BLOCKABLE!)
+            f.skillCooldowns[2] = 7.2 * f.cdrFactor;
+            f.luffyWallSlamTimer = 0.42;
+            f.actionLockTimer = 0.34;
+            this.playSfx('dash');
+            if (nearestEnemy) {
+              const sideDir = f.x <= nearestEnemy.x ? -1 : 1;
+              f.x = Math.max(52, Math.min(this.map.worldWidth - 52, nearestEnemy.x + sideDir * 44));
+              f.y = nearestEnemy.y;
+              f.facing = nearestEnemy.x >= f.x ? 1 : -1;
+              const wallDir = nearestEnemy.x < this.map.worldWidth * 0.5 ? -1 : 1;
+              const wasBlocking = nearestEnemy.isBlocking;
+              const prevHp = nearestEnemy.hp;
+              this.applyDamage(
+                f,
+                nearestEnemy,
+                148 * dmgMult,
+                'luffy_wall_slam',
+                'physical',
+                wallDir * 980,
+                -240,
+                false,
+                1.15,
+                false, // Blockable per spec!
+                false,
+                castId
+              );
+              if (!wasBlocking && nearestEnemy.hp <= prevHp && nearestEnemy.hp > 0) {
+                const wallX = wallDir === -1 ? 58 : this.map.worldWidth - 58;
+                nearestEnemy.x = wallX;
+                nearestEnemy.vx = -wallDir * 240;
+                this.triggerShake(12, 0.28);
+                this.playSfx('heavy');
+                this.pool.spawnBurst(wallX, nearestEnemy.y - 48, 22, '#F8FAFC', 90, 290, 4, 8, 0.42, this.settings.graphicsQuality, 'shard', 180);
+                this.pool.spawnFloatingText(wallX, nearestEnemy.y - 118, 'ĐẬP TƯỜNG!', '#FACC15', true, 1.24);
+              } else if (wasBlocking) {
+                this.pool.spawnFloatingText(nearestEnemy.x, nearestEnemy.y - 112, 'ĐÃ BLOCK!', '#38BDF8', true, 1.1);
+              }
+            } else {
+              this.pool.spawnFloatingText(f.x, f.y - 102, 'TRƯỢT TÓM!', '#94A3B8', false, 0.95);
+            }
+          } else {
+            // Normal C3: Gear 4 transform for 10s (+35% speed, +55% basic attack damage)
+            f.skillCooldowns[2] = 14.0 * f.cdrFactor;
+            f.luffyGear4Timer = 10.0;
+            f.actionLockTimer = 0.28;
+            this.playSfx('rage');
+            this.triggerShake(8, 0.24);
+            this.triggerFlash('#DC2626', 0.18);
+            this.pool.spawnBurst(f.x, f.y - 48, 26, '#EF4444', 80, 280, 4, 8, 0.5, this.settings.graphicsQuality, 'smoke', -40);
+            this.pool.spawnFloatingText(f.x, f.y - 122, 'GEAR 4: BOUNDMAN! (10s)', '#F43F5E', true, 1.28);
+          }
+        }
+        break;
+      }
     }
   }
 
@@ -10506,6 +10847,11 @@ export class GameEngine {
       dmg *= 1.5;
     }
 
+    // Luffy Gear 4: +55% basic attack damage for 10s
+    if (attacker.luffyGear4Timer > 0 && skillId === 'basic') {
+      dmg *= 1.55;
+    }
+
     // Tanjiro Passive: Nhịp Đập Cuối Cùng (<40% HP: +22% DMG & +25% Crit)
     const tanjiroPassiveActive =
       attacker.def.id === 'kensei' && attacker.hp > 0 && attacker.hp < attacker.maxHp * 0.4;
@@ -10579,6 +10925,25 @@ export class GameEngine {
     dmg *= defMitigation;
     if (defender.def.id === 'sukuna' && defender.isRageActive) {
       dmg *= 1.15; // Sukuna Rage vulnerability drawback
+    }
+    // Luffy Passive: Cơ Thể Cao Su (80% electric & bomb resist, 90% in Gear 5 Rage)
+    if (defender.def.id === 'luffy' && attacker.index !== defender.index) {
+      const isElectricOrBomb =
+        element === 'electric' ||
+        /bomb|boom|nuke|grenade|mine|c4|explod|missile|rocket|lightning|thunder|volt|bolt/i.test(skillId) ||
+        (attacker.def.id === 'boomer' && skillId !== 'basic');
+      if (isElectricOrBomb) {
+        const resistMult = defender.isRageActive ? 0.1 : 0.2;
+        dmg *= resistMult;
+        this.pool.spawnFloatingText(
+          defender.x,
+          defender.y - 108,
+          defender.isRageActive ? 'GEAR 5 KHÁNG 90%!' : 'CAO SU KHÁNG 80%!',
+          defender.isRageActive ? '#FEF08A' : '#FB7185',
+          true,
+          0.98
+        );
+      }
     }
 
     // Banana Guy C3: Hóa Chuối Xanh giảm 70% sát thương nhận vào
@@ -12393,7 +12758,8 @@ export class GameEngine {
               }
               const metalMult = f.def.isMetallic ? 1.35 : 1.0;
               const defMit = 100 / (100 + Math.max(0, f.tankerTimer > 0 ? f.baseDefense * 1.5 : f.baseDefense));
-              const dmg = Math.max(1, Math.round(z.damagePerTick * metalMult * defMit));
+              const luffyMult = f.def.id === 'luffy' ? (f.isRageActive ? 0.1 : 0.2) : 1.0;
+              const dmg = Math.max(1, Math.round(z.damagePerTick * metalMult * defMit * luffyMult));
               f.hp = Math.max(0, f.hp - dmg);
               f.lastHitTakenTime = this.globalTime;
               if (f.def.id !== 'steve') {
@@ -12991,6 +13357,20 @@ export class GameEngine {
       f.hakariKickTargetIdx = -1;
       f.hakariKickCastId = 0;
       f.hakariJackpotTimer = 0;
+      f.luffyGear4Timer = 0;
+      f.luffyStretchTimer = 0;
+      f.luffyStretchTargetX = 0;
+      f.luffyStretchTargetY = 0;
+      f.luffyGatlingTimer = 0;
+      f.luffyGatlingTicks = 0;
+      f.luffyGatlingTargetIdx = -1;
+      f.luffyGatlingCastId = 0;
+      f.luffyBoltCatchTimer = 0;
+      f.luffyBoltStep = 0;
+      f.luffyBoltTargetIdx = -1;
+      f.luffyBoltCastId = 0;
+      f.luffyGiantPunchTimer = 0;
+      f.luffyWallSlamTimer = 0;
     }
     this.raidBlessingCooldown = 9;
     this.resetStageHazards();
@@ -13348,6 +13728,16 @@ export class GameEngine {
         remaining: f.hakariJackpotTimer,
         duration: HAKARI_CONSTANTS.JACKPOT_DURATION_SEC,
         color: '#86EFAC',
+      });
+    }
+    if (f.luffyGear4Timer > 0) {
+      f.buffs.push({
+        id: 'luffy_gear4',
+        name: 'Gear 4 (+35% Tốc / +55% Đánh)',
+        type: 'buff',
+        remaining: f.luffyGear4Timer,
+        duration: 10,
+        color: '#EF4444',
       });
     }
     if (f.megumiShadowTimer > 0) {

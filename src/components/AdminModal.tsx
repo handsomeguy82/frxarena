@@ -671,6 +671,26 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'o
     }
   };
 
+  const [busyQuickTool, setBusyQuickTool] = useState<string | null>(null);
+  const handleAdminQuickTool = async (kind: 'restock_shop' | 'reset_boss_all' | 'close_all_rooms') => {
+    if (busyQuickTool) return;
+    soundEngine.playSfx('click');
+    setBusyQuickTool(kind);
+    const res =
+      kind === 'restock_shop'
+        ? await socialClient.restockAdminDailyShop()
+        : kind === 'reset_boss_all'
+          ? await socialClient.resetAllBossDaily()
+          : await socialClient.closeAllAdminRooms();
+    setBusyQuickTool(null);
+    if (res.ok) {
+      soundEngine.playSfx('buy');
+      setFeedback({ ok: true, text: res.message || 'Thao tác thành công!' });
+    } else {
+      setFeedback({ ok: false, text: res.error || 'Không thể thực hiện thao tác.' });
+    }
+  };
+
   const handleUserAction = async (
     userId: string,
     action: Parameters<typeof socialClient.updateAdminUser>[0]['action'],
@@ -1134,6 +1154,43 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'o
                   {busyMassReward ? 'Đang phát quà...' : 'Phát Quà & Thông Báo Ngay'}
                 </button>
               </form>
+
+              {/* Server Quick Tools */}
+              <div className="rounded-xl border border-amber-500/30 bg-[#141824] p-4 space-y-3">
+                <h3 className="font-display text-lg font-bold uppercase text-amber-300 flex items-center gap-2">
+                  <Zap className="w-4 h-4" />
+                  Công Cụ Điều Hành Nhanh
+                </h3>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={Boolean(busyQuickTool)}
+                    onClick={() => void handleAdminQuickTool('restock_shop')}
+                    className="px-3.5 min-h-[38px] rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/40 text-emerald-200 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    {busyQuickTool === 'restock_shop' ? 'Đang restock...' : 'Restock Shop Ngày (5–10)'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={Boolean(busyQuickTool)}
+                    onClick={() => void handleAdminQuickTool('reset_boss_all')}
+                    className="px-3.5 min-h-[38px] rounded-lg bg-amber-600/25 hover:bg-amber-600/40 border border-amber-500/40 text-amber-200 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    {busyQuickTool === 'reset_boss_all' ? 'Đang reset...' : 'Reset Lượt Boss Toàn Server'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={Boolean(busyQuickTool) || rooms.length === 0}
+                    onClick={() => void handleAdminQuickTool('close_all_rooms')}
+                    className="px-3.5 min-h-[38px] rounded-lg bg-rose-600/25 hover:bg-rose-600/40 border border-rose-500/40 text-rose-200 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    {busyQuickTool === 'close_all_rooms' ? 'Đang đóng...' : `Đóng Tất Cả Phòng (${rooms.length})`}
+                  </button>
+                </div>
+              </div>
 
               {/* Live Rooms Monitor */}
               <div className="rounded-xl border border-slate-800 bg-[#141824] overflow-hidden">
@@ -1884,10 +1941,34 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'o
                                   <button
                                     type="button"
                                     disabled={Boolean(userActionBusy)}
+                                    onClick={() => void handleUserAction(u.id, 'max_all_chars')}
+                                    className="px-2.5 min-h-[34px] rounded-lg bg-lime-600/25 hover:bg-lime-600/40 border border-lime-500/40 text-lime-200 text-[11px] font-bold"
+                                  >
+                                    MAX Lv NV
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(userActionBusy)}
                                     onClick={() => void handleUserAction(u.id, 'unlock_all_accessories')}
                                     className="px-2.5 min-h-[34px] rounded-lg bg-cyan-600/25 hover:bg-cyan-600/40 border border-cyan-500/40 text-cyan-200 text-[11px] font-bold"
                                   >
                                     Mở Full PK (4 ô)
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(userActionBusy)}
+                                    onClick={() => void handleUserAction(u.id, 'max_all_accessories')}
+                                    className="px-2.5 min-h-[34px] rounded-lg bg-sky-600/25 hover:bg-sky-600/40 border border-sky-500/40 text-sky-200 text-[11px] font-bold"
+                                  >
+                                    MAX Lv PK
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(userActionBusy)}
+                                    onClick={() => void handleUserAction(u.id, 'grant_boosts_1h')}
+                                    className="px-2.5 min-h-[34px] rounded-lg bg-orange-600/25 hover:bg-orange-600/40 border border-orange-500/40 text-orange-200 text-[11px] font-bold"
+                                  >
+                                    +1h Full Boost
                                   </button>
                                   <button
                                     type="button"

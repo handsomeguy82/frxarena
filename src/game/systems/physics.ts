@@ -70,12 +70,14 @@ export function computeFighterMoveSpeed(f: {
   maxHp: number;
   chiliTimer: number;
   milkCharge: number;
+  luffyGear4Timer?: number;
 }): number {
   let moveSpeed = f.baseSpeed;
   if (f.slowTimer > 0) moveSpeed *= 0.58;
   if (f.isRageActive) {
     moveSpeed *= f.def.id === 'gojo' ? 2.0 : f.def.id === 'megumi' ? 1.1 : 1.15;
   }
+  if ((f.luffyGear4Timer || 0) > 0) moveSpeed *= 1.35;
   if (f.def.id === 'goat' && f.hp <= f.maxHp * 0.7) moveSpeed *= 1.1;
   if (f.def.id === 'kensei' && f.hp > 0 && f.hp < f.maxHp * 0.4) moveSpeed *= 1.15;
   if (f.chiliTimer > 0) moveSpeed *= 1.15;

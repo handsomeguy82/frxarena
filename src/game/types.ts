@@ -639,8 +639,8 @@ export interface CharacterSkinDef {
   name: string;
   rarity: SkinRarity;
   buffStat: SkinBuffStat;
-  buffValue: number; // primary buff clamped 0.01..0.05
-  buffs: SkinBuffEntry[]; // total combined buff capped at 5% (0.05)
+  buffValue: number; // primary buff clamped 0.01..0.07
+  buffs: SkinBuffEntry[]; // per-stat buff by rarity (1% / 2% / 3% / 5% / 7%)
   primaryColor: string;
   secondaryColor: string;
   accentColor: string;
@@ -1076,6 +1076,14 @@ export interface NetFighterState {
   hakariPunchFxTimer?: number;
   hakariKickTimer?: number;
   hakariJackpotTimer?: number;
+  luffyGear4Timer?: number;
+  luffyStretchTimer?: number;
+  luffyStretchTargetX?: number;
+  luffyStretchTargetY?: number;
+  luffyGatlingTimer?: number;
+  luffyBoltCatchTimer?: number;
+  luffyGiantPunchTimer?: number;
+  luffyWallSlamTimer?: number;
   strangeIllusion?: {
     timer: number;
     centerX: number;

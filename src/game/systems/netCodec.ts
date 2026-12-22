@@ -202,6 +202,14 @@ export function stripFighterForStateDelta(nf: NetFighterState): NetFighterState 
   if (nf.hakariPunchFxTimer) out.hakariPunchFxTimer = nf.hakariPunchFxTimer;
   if (nf.hakariKickTimer) out.hakariKickTimer = nf.hakariKickTimer;
   if (nf.hakariJackpotTimer) out.hakariJackpotTimer = nf.hakariJackpotTimer;
+  if (nf.luffyGear4Timer) out.luffyGear4Timer = nf.luffyGear4Timer;
+  if (nf.luffyStretchTimer) out.luffyStretchTimer = nf.luffyStretchTimer;
+  if (nf.luffyStretchTargetX !== undefined) out.luffyStretchTargetX = nf.luffyStretchTargetX;
+  if (nf.luffyStretchTargetY !== undefined) out.luffyStretchTargetY = nf.luffyStretchTargetY;
+  if (nf.luffyGatlingTimer) out.luffyGatlingTimer = nf.luffyGatlingTimer;
+  if (nf.luffyBoltCatchTimer) out.luffyBoltCatchTimer = nf.luffyBoltCatchTimer;
+  if (nf.luffyGiantPunchTimer) out.luffyGiantPunchTimer = nf.luffyGiantPunchTimer;
+  if (nf.luffyWallSlamTimer) out.luffyWallSlamTimer = nf.luffyWallSlamTimer;
   if (nf.strangeIllusion) out.strangeIllusion = nf.strangeIllusion;
   if (nf.activeBeam) out.activeBeam = nf.activeBeam;
   if (nf.copiedSkillName) out.copiedSkillName = nf.copiedSkillName;
@@ -354,7 +362,7 @@ export function decodeSnapshotBinary(raw: unknown): NetBattleSnapshot | null {
       projectiles: Array.isArray(t.p) ? (t.p as NetBattleSnapshot['projectiles']) : [],
       zones: Array.isArray(t.z) ? (t.z as NetBattleSnapshot['zones']) : [],
       minions: Array.isArray(t.m) ? (t.m as NetBattleSnapshot['minions']) : [],
-      brokenPlatforms: Array.isArray(t.bp) ? (t.bp as number[]) : undefined,
+      brokenPlatforms: Array.isArray(t.bp) ? (t.bp as number[]) : [],
       vineAngles: Array.isArray(t.va) ? (t.va as number[]) : undefined,
       raidTelegraphs: Array.isArray(t.rt) ? (t.rt as NetBattleSnapshot['raidTelegraphs']) : undefined,
       raidPillars: Array.isArray(t.rp) ? (t.rp as NetBattleSnapshot['raidPillars']) : undefined,

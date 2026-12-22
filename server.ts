@@ -166,6 +166,7 @@ const ALLOWED_CHARS = new Set([
   'goku',
   'ryu',
   'hakari',
+  'luffy',
 ]);
 
 const ALLOWED_ACCESSORIES = new Set([
@@ -770,6 +771,8 @@ function handleServerMatchOver(io: Server, room: RoomInternal, result: MatchResu
           raidNoDeaths: winTeam === 0 && raidNoDeaths,
           coinsAwarded: shareRow ? shareRow.coinsAwarded : 0,
           ticketsAwarded: shareRow ? shareRow.ticketsAwarded ?? 0 : 0,
+          damageDealt: Number(result.p1Stats?.damageDealt ?? 0),
+          blocksLanded: Number(result.p1Stats?.blocksLanded ?? 0),
         });
         emitCloudProfileToUser(authedUser.id);
       });
@@ -795,6 +798,12 @@ function handleServerMatchOver(io: Server, room: RoomInternal, result: MatchResu
           ticketsAwarded,
           queueMode,
           opponentRankPoints: oppUser?.rankPoints ?? authedUser.rankPoints,
+          damageDealt: Number(
+            (pl.team === 0 ? result.p1Stats?.damageDealt : result.p2Stats?.damageDealt) ?? 0
+          ),
+          blocksLanded: Number(
+            (pl.team === 0 ? result.p1Stats?.blocksLanded : result.p2Stats?.blocksLanded) ?? 0
+          ),
         });
         rankDeltas[pl.id] = recorded.rankDelta;
         if (queueMode === 'ranked' && recorded.rankDelta !== 0) {

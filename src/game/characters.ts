@@ -1628,6 +1628,77 @@ export const CHARACTERS: CharacterDef[] = [
       },
     ],
   },
+  {
+    id: 'luffy',
+    name: 'Luffy',
+    title: 'Monkey D. Luffy · Vua Hải Tặc',
+    archetype: 'Cao Su · Cận Chiến · Gear 5',
+    category: 'shop',
+    price: 800,
+    primaryColor: '#DC2626',
+    secondaryColor: '#1E3A8A',
+    accentColor: '#FACC15',
+    isMetallic: false,
+    stats: {
+      hp: 1520,
+      damage: 48,
+      defense: 22,
+      speed: 375,
+      critRate: 0.18,
+      jumpForce: 730,
+      weight: 1.0,
+    },
+    passiveName: 'Cơ Thể Cao Su',
+    passiveDesc:
+      'Giảm 80% sát thương liên quan đến Điện/Sét và Bom/Nổ. Khi bật Nộ Gear 5 tăng kháng lên 90%!',
+    rageName: 'Gear 5 · Nika',
+    rageDesc:
+      'Hóa thân Thần Mặt Trời Nika trong 10s, kháng 90% sét & bom và biến đổi 3 chiêu: [C1 Nhảy bắt sét ném auto-aim · PHÁ BLOCK] · [C2 Phóng to tay lao đấm · PHÁ BLOCK] · [C3 Tốc biến ném địch vào tường · Block được].',
+    skills: [
+      {
+        id: 'luffy_gomu_rocket',
+        slot: 0,
+        name: 'Gomu Gomu Rocket',
+        rageName: 'Bắt Sét Ném Địch',
+        cooldown: 5.4,
+        damage: 96,
+        element: 'physical',
+        description:
+          'Kéo dài tay bám vào đối thủ rồi rút ngắn kéo cả cơ thể lao đập mạnh (Auto-aim), gây Choáng (0.95s) & PHÁ BLOCK.',
+        rageDescription:
+          'Nhảy lên trời, sau 1 giây sét đánh xuống, bắt trọn tia sét rồi ném thẳng vào đối thủ (Auto-aim sét), PHÁ BLOCK & Choáng.',
+        color: '#EF4444',
+      },
+      {
+        id: 'luffy_gatling_blitz',
+        slot: 1,
+        name: 'Jet Gatling Blitz',
+        rageName: 'Cự Quyền Lao Kích',
+        cooldown: 6.2,
+        damage: 118,
+        element: 'physical',
+        description:
+          'Lao ra sau lưng đối thủ, tung mưa đấm liên tục + đẩy lùi mạnh! PHÁ BLOCK & Choáng (0.75s).',
+        rageDescription:
+          'Phóng to cánh tay khổng lồ bọc Haki rồi lao tới đấm thẳng vào đối thủ (165 DMG). PHÁ BLOCK!',
+        color: '#F59E0B',
+      },
+      {
+        id: 'luffy_gear_4',
+        slot: 2,
+        name: 'Gear 4 · Boundman',
+        rageName: 'Ném Tường Thần Tốc',
+        cooldown: 14.0,
+        damage: 0,
+        element: 'physical',
+        description:
+          'Gồng người biến hình Gear 4 trong 10 giây: tăng mạnh tốc độ (+35%) và sát thương đòn đánh thường (+55%).',
+        rageDescription:
+          'Tốc biến tới trước mặt, tóm lấy đối thủ ném mạnh vào tường gây sát thương lớn (148 DMG) & Choáng (1.15s). (Có thể block)',
+        color: '#B91C1C',
+      },
+    ],
+  },
 ];
 
 export { RAID_BOSS_DEF, RAID_BOSS_ID };

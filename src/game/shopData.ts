@@ -282,6 +282,14 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     reward: 200,
   },
   {
+    id: 'ach_all_chars_max_lv',
+    title: 'Bậc Thầy Toàn Diện',
+    description: 'Nâng cấp tất cả nhân vật trong đấu trường lên cấp tối đa (Lv. Max).',
+    reward: 1500,
+    ticketReward: 6,
+    category: 'general',
+  },
+  {
     id: 'ach_expert_5',
     title: 'Kẻ Thống Trị Expert',
     description: 'Đạt 3 trận thắng trước Bot độ khó Expert.',

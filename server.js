@@ -37,7 +37,8 @@ var CHAR_MASTERY_DEFS = [
   { id: "binh_tubi", name: "B\xECnh Tubi", title: "K\u1EBB Th\xEDch Nghi C\xF4ng Ngh\u1EC7" },
   { id: "chou", name: "Chou", title: "Nguy\u1EC7t Qu\u1EF7 Th\u01B0\u1EE3ng Huy\u1EC1n" },
   { id: "goku", name: "Son Goku", title: "Chi\u1EBFn Binh Saiyan" },
-  { id: "hakari", name: "Hakari", title: "S\xF2ng B\u1EA1c T\u1EED Th\u1EA7n" }
+  { id: "hakari", name: "Hakari", title: "S\xF2ng B\u1EA1c T\u1EED Th\u1EA7n" },
+  { id: "luffy", name: "Luffy", title: "Vua H\u1EA3i T\u1EB7c" }
 ];
 var MAP_MISSION_DEFS = [
   { id: "city", name: "Th\xE0nh Ph\u1ED1 \xC1nh S\xE1ng" },
@@ -434,8 +435,136 @@ var CHAR_SLAYER_TEMPLATES = CHAR_MASTERY_DEFS.map((c, idx) => ({
   buildDescription: (t) => `\u0110\xE1nh b\u1EA1i Bot s\u1EED d\u1EE5ng ${c.name} ${t} l\u1EA7n (Normal+).`,
   evaluate: (r, isWin) => isWin && r.p2CharId === c.id ? 1 : 0
 }));
+var WEEKLY_GRIND_TEMPLATES = [
+  // Thời gian chơi (8 nhiệm vụ: từ 45 phút đến 3 tiếng = 10800s)
+  ...[
+    { min: 45, reward: 220, tickets: 2 },
+    { min: 60, reward: 260, tickets: 2 },
+    { min: 90, reward: 320, tickets: 3 },
+    { min: 105, reward: 350, tickets: 3 },
+    { min: 120, reward: 390, tickets: 3 },
+    { min: 150, reward: 450, tickets: 4 },
+    { min: 165, reward: 480, tickets: 4 },
+    { min: 180, reward: 540, tickets: 5 }
+  ].map((entry, idx) => ({
+    typeId: `wk_playtime_${entry.min}m`,
+    title: `B\u1EC1n B\u1EC9 Sa Tr\u01B0\u1EDDng #${idx + 1}`,
+    dailyTarget: Math.max(10, Math.round(entry.min / 4)),
+    weeklyTarget: entry.min * 60,
+    dailyReward: 55,
+    weeklyReward: entry.reward,
+    dailyTickets: 1,
+    weeklyTickets: entry.tickets,
+    mode: "add",
+    weeklyOnly: true,
+    buildDescription: (t) => `T\xEDch l\u0169y th\u1EDDi gian thi \u0111\u1EA5u ${Math.round(t / 60)} ph\xFAt (\u2248 ${(t / 3600).toFixed(1)} gi\u1EDD) trong tu\u1EA7n.`,
+    evaluate: (r) => Math.max(1, Math.round(r.durationSeconds || 0))
+  })),
+  // Block sát thương (9 nhiệm vụ: 100 - 300 lượt đỡ đòn / sát thương chặn)
+  ...[100, 125, 150, 175, 200, 225, 250, 275, 300].map((target, idx) => ({
+    typeId: `wk_block_dmg_${target}`,
+    title: `B\u1EE9c T\u01B0\u1EDDng B\u1EA5t Kh\u1EA3 #${idx + 1}`,
+    dailyTarget: Math.max(8, Math.round(target / 10)),
+    weeklyTarget: target,
+    dailyReward: 50,
+    weeklyReward: 210 + idx * 28,
+    dailyTickets: 1,
+    weeklyTickets: target >= 225 ? 4 : target >= 150 ? 3 : 2,
+    mode: "add",
+    weeklyOnly: true,
+    buildDescription: (t) => `\u0110\u1EE1 \u0111\xF2n / Block th\xE0nh c\xF4ng ${t} l\u1EA7n s\xE1t th\u01B0\u01A1ng trong c\xE1c tr\u1EADn \u0111\u1EA5u.`,
+    evaluate: (r) => r.p1Stats.blocksLanded || 0
+  })),
+  // Damage gây ra (9 nhiệm vụ: 30k - 50k)
+  ...[3e4, 32500, 35e3, 37500, 4e4, 42500, 45e3, 47500, 5e4].map((target, idx) => ({
+    typeId: `wk_damage_${target}`,
+    title: `C\u01A1n B\xE3o S\xE1t Th\u01B0\u01A1ng #${idx + 1}`,
+    dailyTarget: Math.round(target / 8),
+    weeklyTarget: target,
+    dailyReward: 65,
+    weeklyReward: 240 + idx * 30,
+    dailyTickets: 1,
+    weeklyTickets: target >= 42500 ? 4 : target >= 35e3 ? 3 : 2,
+    mode: "add",
+    weeklyOnly: true,
+    buildDescription: (t) => `G\xE2y t\u1ED5ng c\u1ED9ng ${t.toLocaleString()} s\xE1t th\u01B0\u01A1ng l\xEAn \u0111\u1ED1i th\u1EE7 trong tu\u1EA7n.`,
+    evaluate: (r) => Math.max(0, Math.round(r.p1Stats.damageDealt || 0))
+  })),
+  // Đánh Boss (8 nhiệm vụ)
+  ...[
+    { t: 2, desc: "Tham gia \u0111\xE1nh Boss 2 l\u1EA7n (Solo ho\u1EB7c Co-op Raid).", winOnly: false, rew: 230, tk: 2 },
+    { t: 4, desc: "Tham gia \u0111\xE1nh Boss 4 l\u1EA7n (Solo ho\u1EB7c Co-op Raid).", winOnly: false, rew: 310, tk: 3 },
+    { t: 6, desc: "Tham gia \u0111\xE1nh Boss 6 l\u1EA7n (Solo ho\u1EB7c Co-op Raid).", winOnly: false, rew: 390, tk: 4 },
+    { t: 8, desc: "Tham gia \u0111\xE1nh Boss 8 l\u1EA7n trong tu\u1EA7n.", winOnly: false, rew: 460, tk: 4 },
+    { t: 1, desc: "H\u1EA1 g\u1EE5c Boss H\u1EAFc \u0110\u1EBF H\u01B0 Kh\xF4ng 1 l\u1EA7n.", winOnly: true, rew: 250, tk: 2 },
+    { t: 2, desc: "H\u1EA1 g\u1EE5c Boss H\u1EAFc \u0110\u1EBF H\u01B0 Kh\xF4ng 2 l\u1EA7n.", winOnly: true, rew: 340, tk: 3 },
+    { t: 3, desc: "H\u1EA1 g\u1EE5c Boss H\u1EAFc \u0110\u1EBF H\u01B0 Kh\xF4ng 3 l\u1EA7n.", winOnly: true, rew: 420, tk: 4 },
+    { t: 5, desc: "H\u1EA1 g\u1EE5c Boss H\u1EAFc \u0110\u1EBF H\u01B0 Kh\xF4ng 5 l\u1EA7n.", winOnly: true, rew: 520, tk: 5 }
+  ].map((entry, idx) => ({
+    typeId: `wk_boss_${entry.winOnly ? "win" : "play"}_${entry.t}`,
+    title: `Chi\u1EBFn D\u1ECBch S\u0103n Boss #${idx + 1}`,
+    dailyTarget: 1,
+    weeklyTarget: entry.t,
+    dailyReward: 80,
+    weeklyReward: entry.rew,
+    dailyTickets: 1,
+    weeklyTickets: entry.tk,
+    mode: "add",
+    weeklyOnly: true,
+    buildDescription: () => entry.desc,
+    evaluate: (r, isWin) => {
+      const isBoss = r.mode === "boss" || r.onlineVariant === "raid_boss";
+      if (!isBoss) return 0;
+      return entry.winOnly ? isWin ? 1 : 0 : 1;
+    }
+  })),
+  // Kill Bot (8 nhiệm vụ)
+  ...[20, 30, 40, 55, 70, 85, 100, 120].map((target, idx) => ({
+    typeId: `wk_kill_bot_${target}`,
+    title: `C\u1ED7 M\xE1y Di\u1EC7t Bot #${idx + 1}`,
+    dailyTarget: Math.max(4, Math.round(target / 6)),
+    weeklyTarget: target,
+    dailyReward: 50,
+    weeklyReward: 200 + idx * 32,
+    dailyTickets: 1,
+    weeklyTickets: target >= 85 ? 4 : target >= 40 ? 3 : 2,
+    mode: "add",
+    weeklyOnly: true,
+    buildDescription: (t) => `H\u1EA1 g\u1EE5c (Kill) Bot t\u1ED5ng c\u1ED9ng ${t} l\u1EA7n (Normal tr\u1EDF l\xEAn).`,
+    evaluate: (r) => r.mode === "vs_bot" ? r.p1Stats.kills || 0 : 0
+  })),
+  // Đấu Online (8 nhiệm vụ)
+  ...[
+    { t: 3, winOnly: false, desc: "Ho\xE0n th\xE0nh 3 tr\u1EADn \u0111\u1EA5u Online b\u1EA5t k\u1EF3.", rew: 220, tk: 2 },
+    { t: 6, winOnly: false, desc: "Ho\xE0n th\xE0nh 6 tr\u1EADn \u0111\u1EA5u Online b\u1EA5t k\u1EF3.", rew: 300, tk: 3 },
+    { t: 10, winOnly: false, desc: "Ho\xE0n th\xE0nh 10 tr\u1EADn \u0111\u1EA5u Online b\u1EA5t k\u1EF3.", rew: 380, tk: 4 },
+    { t: 15, winOnly: false, desc: "Ho\xE0n th\xE0nh 15 tr\u1EADn \u0111\u1EA5u Online b\u1EA5t k\u1EF3.", rew: 470, tk: 5 },
+    { t: 2, winOnly: true, desc: "Gi\xE0nh chi\u1EBFn th\u1EAFng 2 tr\u1EADn Online (PvP ho\u1EB7c Raid).", rew: 270, tk: 3 },
+    { t: 4, winOnly: true, desc: "Gi\xE0nh chi\u1EBFn th\u1EAFng 4 tr\u1EADn Online (PvP ho\u1EB7c Raid).", rew: 350, tk: 3 },
+    { t: 6, winOnly: true, desc: "Gi\xE0nh chi\u1EBFn th\u1EAFng 6 tr\u1EADn Online (PvP ho\u1EB7c Raid).", rew: 430, tk: 4 },
+    { t: 10, winOnly: true, desc: "Gi\xE0nh chi\u1EBFn th\u1EAFng 10 tr\u1EADn Online (PvP ho\u1EB7c Raid).", rew: 540, tk: 5 }
+  ].map((entry, idx) => ({
+    typeId: `wk_online_${entry.winOnly ? "win" : "play"}_${entry.t}`,
+    title: `Chinh Ph\u1EE5c \u0110\u1EA5u Tr\u01B0\u1EDDng M\u1EA1ng #${idx + 1}`,
+    dailyTarget: 1,
+    weeklyTarget: entry.t,
+    dailyReward: 70,
+    weeklyReward: entry.rew,
+    dailyTickets: 1,
+    weeklyTickets: entry.tk,
+    mode: "add",
+    weeklyOnly: true,
+    buildDescription: () => entry.desc,
+    evaluate: (r, isWin) => {
+      const isOnline = r.mode === "online_host" || r.mode === "online_guest" || r.mode === "online_server" || r.onlineVariant === "raid_boss";
+      if (!isOnline) return 0;
+      return entry.winOnly ? isWin ? 1 : 0 : 1;
+    }
+  }))
+];
 var MISSION_TYPE_POOL = [
   ...CORE_TEMPLATES,
+  ...WEEKLY_GRIND_TEMPLATES,
   ...MAP_TEMPLATES,
   ...WEATHER_TEMPLATES,
   ...CHAR_MASTERY_TEMPLATES,
@@ -470,34 +599,71 @@ var HARD_MISSION_TYPES = /* @__PURE__ */ new Set([
   "boss_slayer",
   "raid_coop_clear"
 ]);
+var WEEKLY_REWARD_MULTIPLIER = 1.3;
 function clampReward(reward, frequency, typeId) {
+  if (frequency === "weekly") {
+    const boosted = Math.round(reward * WEEKLY_REWARD_MULTIPLIER);
+    if (typeId && HARD_MISSION_TYPES.has(typeId)) {
+      return Math.max(260, Math.min(800, boosted));
+    }
+    return Math.max(130, Math.min(780, boosted));
+  }
   if (typeId && HARD_MISSION_TYPES.has(typeId)) {
     return Math.max(200, Math.min(500, Math.round(reward)));
   }
-  if (frequency === "weekly") {
-    return Math.max(100, Math.min(450, Math.round(reward)));
-  }
   return Math.max(25, Math.min(120, Math.round(reward)));
 }
-function selectMissionsForPeriod(frequency, periodKey, count) {
+function isTemplateOwnedEligible(tpl, unlockedChars) {
+  if (!unlockedChars) return true;
+  if (tpl.typeId.startsWith("char_use_")) {
+    const charId = tpl.typeId.slice("char_use_".length);
+    return unlockedChars.has(charId);
+  }
+  return true;
+}
+function selectMissionsForPeriod(frequency, periodKey, count, unlockedCharacters) {
+  const ownedSet = Array.isArray(unlockedCharacters) && unlockedCharacters.length > 0 ? new Set(unlockedCharacters) : void 0;
   const rng = mulberry32(hashSeed(`${frequency}:${periodKey}`));
-  const pool = [...MISSION_TYPE_POOL];
-  const coreSlice = pool.slice(0, CORE_TEMPLATES.length);
-  const restSlice = pool.slice(CORE_TEMPLATES.length);
-  for (let i = coreSlice.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [coreSlice[i], coreSlice[j]] = [coreSlice[j], coreSlice[i]];
+  const isWeeklyGrind = (tpl) => tpl.typeId.startsWith("wk_");
+  const coreSlice = CORE_TEMPLATES.filter((t) => isTemplateOwnedEligible(t, ownedSet));
+  const grindSlice = WEEKLY_GRIND_TEMPLATES.filter((t) => isTemplateOwnedEligible(t, ownedSet));
+  const restSlice = [
+    ...MAP_TEMPLATES,
+    ...WEATHER_TEMPLATES,
+    ...CHAR_MASTERY_TEMPLATES,
+    ...CHAR_SLAYER_TEMPLATES
+  ].filter((t) => isTemplateOwnedEligible(t, ownedSet));
+  const shuffle = (arr) => {
+    const copy = [...arr];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  };
+  const sCore = shuffle(coreSlice);
+  const sGrind = shuffle(grindSlice);
+  const sRest = shuffle(restSlice);
+  let mixed;
+  if (frequency === "weekly") {
+    const pickGrind = sGrind.slice(0, Math.min(10, sGrind.length));
+    const pickCore = sCore.slice(0, Math.min(5, sCore.length));
+    const remain = Math.max(0, count - pickGrind.length - pickCore.length);
+    const pickRest = sRest.slice(0, remain);
+    mixed = shuffle([...pickGrind, ...pickCore, ...pickRest]);
+  } else {
+    const coreQuota = Math.max(1, Math.round(count * 0.4));
+    const restQuota = Math.max(0, count - coreQuota);
+    mixed = shuffle([...sCore.slice(0, coreQuota), ...sRest.filter((t) => !isWeeklyGrind(t)).slice(0, restQuota)]);
   }
-  for (let i = restSlice.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [restSlice[i], restSlice[j]] = [restSlice[j], restSlice[i]];
-  }
-  const coreQuota = Math.max(1, Math.round(count * 0.4));
-  const restQuota = Math.max(0, count - coreQuota);
-  const mixed = [...coreSlice.slice(0, coreQuota), ...restSlice.slice(0, restQuota)];
-  for (let i = mixed.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [mixed[i], mixed[j]] = [mixed[j], mixed[i]];
+  if (mixed.length < count) {
+    const usedIds = new Set(mixed.map((m) => m.typeId));
+    for (const candidate of shuffle([...sCore, ...sRest, ...frequency === "weekly" ? sGrind : []])) {
+      if (usedIds.has(candidate.typeId)) continue;
+      mixed.push(candidate);
+      usedIds.add(candidate.typeId);
+      if (mixed.length >= count) break;
+    }
   }
   const selected = mixed.slice(0, count);
   const prefix = frequency === "daily" ? "d" : "w";
@@ -508,7 +674,8 @@ function selectMissionsForPeriod(frequency, periodKey, count) {
       frequency,
       tpl.typeId
     );
-    const ticketReward = frequency === "daily" ? tpl.dailyTickets ?? 1 : tpl.weeklyTickets ?? (reward >= 280 ? 3 : 2);
+    const baseTickets = frequency === "daily" ? tpl.dailyTickets ?? 1 : tpl.weeklyTickets ?? (tpl.weeklyReward >= 280 ? 3 : 2);
+    const ticketReward = frequency === "weekly" ? Math.max(1, Math.round(baseTickets * WEEKLY_REWARD_MULTIPLIER)) : baseTickets;
     return {
       id: `${prefix}_${tpl.typeId}`,
       frequency,
@@ -538,11 +705,11 @@ function getWeeklyPeriodKey(date = /* @__PURE__ */ new Date()) {
   const weekNo = Math.ceil(((temp.getTime() - yearStart.getTime()) / 864e5 + 1) / 7);
   return `${temp.getUTCFullYear()}-W${String(weekNo).padStart(2, "0")}`;
 }
-function getDailyMissions(periodKey = getDailyPeriodKey()) {
-  return selectMissionsForPeriod("daily", periodKey, 4);
+function getDailyMissions(periodKey = getDailyPeriodKey(), unlockedCharacters) {
+  return selectMissionsForPeriod("daily", periodKey, 10, unlockedCharacters);
 }
-function getWeeklyMissions(periodKey = getWeeklyPeriodKey()) {
-  return selectMissionsForPeriod("weekly", periodKey, 10);
+function getWeeklyMissions(periodKey = getWeeklyPeriodKey(), unlockedCharacters) {
+  return selectMissionsForPeriod("weekly", periodKey, 20, unlockedCharacters);
 }
 var DAILY_MISSIONS = getDailyMissions();
 var WEEKLY_MISSIONS = getWeeklyMissions();
@@ -569,6 +736,37 @@ function syncMissionPeriods(state2, date = /* @__PURE__ */ new Date()) {
     dailyClaimed: sameDay && Array.isArray(state2?.dailyClaimed) ? [...state2.dailyClaimed] : [],
     weeklyProgress: sameWeek && state2?.weeklyProgress ? { ...state2.weeklyProgress } : {},
     weeklyClaimed: sameWeek && Array.isArray(state2?.weeklyClaimed) ? [...state2.weeklyClaimed] : []
+  };
+}
+function applyMatchToMissions(prevState, result, unlockedCharacters) {
+  const synced = syncMissionPeriods(prevState);
+  const isRaidCoop = result.onlineVariant === "raid_boss";
+  const isOnline = result.mode === "online_host" || result.mode === "online_guest" || result.mode === "online_server" || isRaidCoop;
+  if (result.mode === "practice" || result.mode === "local_1v1" || result.mode === "online_spectator" || !isOnline && result.botDifficulty === "easy") {
+    return synced;
+  }
+  const dailyList = getDailyMissions(synced.dailyPeriodKey, unlockedCharacters);
+  const weeklyList = getWeeklyMissions(synced.weeklyPeriodKey, unlockedCharacters);
+  const updateSet = (list, progressMap) => {
+    const next = { ...progressMap };
+    const isWin = result.winner === "p1";
+    for (const mission of list) {
+      const tpl = TEMPLATE_BY_TYPE.get(mission.metric);
+      if (!tpl) continue;
+      if (isOnline && !isRaidCoop && !mission.metric.startsWith("wk_online_") && !mission.metric.startsWith("wk_playtime_") && !mission.metric.startsWith("wk_block_dmg_") && !mission.metric.startsWith("wk_damage_")) {
+        continue;
+      }
+      const curr = next[mission.id] || 0;
+      const val = tpl.evaluate(result, isWin);
+      const updated = tpl.mode === "max" ? Math.max(curr, val) : curr + val;
+      next[mission.id] = Math.min(mission.target, updated);
+    }
+    return next;
+  };
+  return {
+    ...synced,
+    dailyProgress: updateSet(dailyList, synced.dailyProgress),
+    weeklyProgress: updateSet(weeklyList, synced.weeklyProgress)
   };
 }
 
@@ -2698,6 +2896,69 @@ var CHARACTERS = [
         color: "#86EFAC"
       }
     ]
+  },
+  {
+    id: "luffy",
+    name: "Luffy",
+    title: "Monkey D. Luffy \xB7 Vua H\u1EA3i T\u1EB7c",
+    archetype: "Cao Su \xB7 C\u1EADn Chi\u1EBFn \xB7 Gear 5",
+    category: "shop",
+    price: 800,
+    primaryColor: "#DC2626",
+    secondaryColor: "#1E3A8A",
+    accentColor: "#FACC15",
+    isMetallic: false,
+    stats: {
+      hp: 1520,
+      damage: 48,
+      defense: 22,
+      speed: 375,
+      critRate: 0.18,
+      jumpForce: 730,
+      weight: 1
+    },
+    passiveName: "C\u01A1 Th\u1EC3 Cao Su",
+    passiveDesc: "Gi\u1EA3m 80% s\xE1t th\u01B0\u01A1ng li\xEAn quan \u0111\u1EBFn \u0110i\u1EC7n/S\xE9t v\xE0 Bom/N\u1ED5. Khi b\u1EADt N\u1ED9 Gear 5 t\u0103ng kh\xE1ng l\xEAn 90%!",
+    rageName: "Gear 5 \xB7 Nika",
+    rageDesc: "H\xF3a th\xE2n Th\u1EA7n M\u1EB7t Tr\u1EDDi Nika trong 10s, kh\xE1ng 90% s\xE9t & bom v\xE0 bi\u1EBFn \u0111\u1ED5i 3 chi\xEAu: [C1 Nh\u1EA3y b\u1EAFt s\xE9t n\xE9m auto-aim \xB7 PH\xC1 BLOCK] \xB7 [C2 Ph\xF3ng to tay lao \u0111\u1EA5m \xB7 PH\xC1 BLOCK] \xB7 [C3 T\u1ED1c bi\u1EBFn n\xE9m \u0111\u1ECBch v\xE0o t\u01B0\u1EDDng \xB7 Block \u0111\u01B0\u1EE3c].",
+    skills: [
+      {
+        id: "luffy_gomu_rocket",
+        slot: 0,
+        name: "Gomu Gomu Rocket",
+        rageName: "B\u1EAFt S\xE9t N\xE9m \u0110\u1ECBch",
+        cooldown: 5.4,
+        damage: 96,
+        element: "physical",
+        description: "K\xE9o d\xE0i tay b\xE1m v\xE0o \u0111\u1ED1i th\u1EE7 r\u1ED3i r\xFAt ng\u1EAFn k\xE9o c\u1EA3 c\u01A1 th\u1EC3 lao \u0111\u1EADp m\u1EA1nh (Auto-aim), g\xE2y Cho\xE1ng (0.95s) & PH\xC1 BLOCK.",
+        rageDescription: "Nh\u1EA3y l\xEAn tr\u1EDDi, sau 1 gi\xE2y s\xE9t \u0111\xE1nh xu\u1ED1ng, b\u1EAFt tr\u1ECDn tia s\xE9t r\u1ED3i n\xE9m th\u1EB3ng v\xE0o \u0111\u1ED1i th\u1EE7 (Auto-aim s\xE9t), PH\xC1 BLOCK & Cho\xE1ng.",
+        color: "#EF4444"
+      },
+      {
+        id: "luffy_gatling_blitz",
+        slot: 1,
+        name: "Jet Gatling Blitz",
+        rageName: "C\u1EF1 Quy\u1EC1n Lao K\xEDch",
+        cooldown: 6.2,
+        damage: 118,
+        element: "physical",
+        description: "Lao ra sau l\u01B0ng \u0111\u1ED1i th\u1EE7, tung m\u01B0a \u0111\u1EA5m li\xEAn t\u1EE5c + \u0111\u1EA9y l\xF9i m\u1EA1nh! PH\xC1 BLOCK & Cho\xE1ng (0.75s).",
+        rageDescription: "Ph\xF3ng to c\xE1nh tay kh\u1ED5ng l\u1ED3 b\u1ECDc Haki r\u1ED3i lao t\u1EDBi \u0111\u1EA5m th\u1EB3ng v\xE0o \u0111\u1ED1i th\u1EE7 (165 DMG). PH\xC1 BLOCK!",
+        color: "#F59E0B"
+      },
+      {
+        id: "luffy_gear_4",
+        slot: 2,
+        name: "Gear 4 \xB7 Boundman",
+        rageName: "N\xE9m T\u01B0\u1EDDng Th\u1EA7n T\u1ED1c",
+        cooldown: 14,
+        damage: 0,
+        element: "physical",
+        description: "G\u1ED3ng ng\u01B0\u1EDDi bi\u1EBFn h\xECnh Gear 4 trong 10 gi\xE2y: t\u0103ng m\u1EA1nh t\u1ED1c \u0111\u1ED9 (+35%) v\xE0 s\xE1t th\u01B0\u01A1ng \u0111\xF2n \u0111\xE1nh th\u01B0\u1EDDng (+55%).",
+        rageDescription: "T\u1ED1c bi\u1EBFn t\u1EDBi tr\u01B0\u1EDBc m\u1EB7t, t\xF3m l\u1EA5y \u0111\u1ED1i th\u1EE7 n\xE9m m\u1EA1nh v\xE0o t\u01B0\u1EDDng g\xE2y s\xE1t th\u01B0\u01A1ng l\u1EDBn (148 DMG) & Cho\xE1ng (1.15s). (C\xF3 th\u1EC3 block)",
+        color: "#B91C1C"
+      }
+    ]
   }
 ];
 function getCharacterById(id) {
@@ -3295,6 +3556,98 @@ function getBossLossRankPoints(difficulty, totalRounds) {
   const mult = rounds >= 4 ? BOT_RP_FORMAT_MULTIPLIER.bo5 : 1;
   return -Math.max(1, Math.round(Math.abs(base) * mult));
 }
+var DEFAULT_RANK_THRESHOLDS = {
+  dong: 0,
+  bac: 300,
+  vang: 700,
+  bach_kim: 1200,
+  kim_cuong: 1800,
+  huyen_thoai: 2600
+};
+var RANK_TIERS = [
+  {
+    id: "dong",
+    name: "\u0110\u1ED3ng",
+    minPoints: DEFAULT_RANK_THRESHOLDS.dong,
+    color: "#CD7F32",
+    accentColor: "#FDBA74",
+    bgColor: "#451A03",
+    gemCount: 1
+  },
+  {
+    id: "bac",
+    name: "B\u1EA1c",
+    minPoints: DEFAULT_RANK_THRESHOLDS.bac,
+    color: "#CBD5E1",
+    accentColor: "#F8FAFC",
+    bgColor: "#1E293B",
+    gemCount: 2
+  },
+  {
+    id: "vang",
+    name: "V\xE0ng",
+    minPoints: DEFAULT_RANK_THRESHOLDS.vang,
+    color: "#FACC15",
+    accentColor: "#FEF08A",
+    bgColor: "#422006",
+    gemCount: 3
+  },
+  {
+    id: "bach_kim",
+    name: "B\u1EA1ch Kim",
+    minPoints: DEFAULT_RANK_THRESHOLDS.bach_kim,
+    color: "#2DD4BF",
+    accentColor: "#99F6E4",
+    bgColor: "#042F2E",
+    gemCount: 4
+  },
+  {
+    id: "kim_cuong",
+    name: "Kim C\u01B0\u01A1ng",
+    minPoints: DEFAULT_RANK_THRESHOLDS.kim_cuong,
+    color: "#38BDF8",
+    accentColor: "#E0F2FE",
+    bgColor: "#082F49",
+    gemCount: 5
+  },
+  {
+    id: "huyen_thoai",
+    name: "Huy\u1EC1n Tho\u1EA1i",
+    minPoints: DEFAULT_RANK_THRESHOLDS.huyen_thoai,
+    color: "#F43F5E",
+    accentColor: "#FDE047",
+    bgColor: "#4C0519",
+    gemCount: 6
+  }
+];
+function sanitizeRankThresholds(raw) {
+  const safeVal = (key, fallback) => {
+    const n = Number(raw?.[key]);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(0, Math.min(5e4, Math.floor(n)));
+  };
+  const dong = 0;
+  const bac = Math.max(dong + 1, safeVal("bac", DEFAULT_RANK_THRESHOLDS.bac));
+  const vang = Math.max(bac + 1, safeVal("vang", DEFAULT_RANK_THRESHOLDS.vang));
+  const bach_kim = Math.max(vang + 1, safeVal("bach_kim", DEFAULT_RANK_THRESHOLDS.bach_kim));
+  const kim_cuong = Math.max(bach_kim + 1, safeVal("kim_cuong", DEFAULT_RANK_THRESHOLDS.kim_cuong));
+  const huyen_thoai = Math.max(kim_cuong + 1, safeVal("huyen_thoai", DEFAULT_RANK_THRESHOLDS.huyen_thoai));
+  return { dong, bac, vang, bach_kim, kim_cuong, huyen_thoai };
+}
+function getRankThresholds() {
+  const out = { ...DEFAULT_RANK_THRESHOLDS };
+  for (const tier of RANK_TIERS) {
+    out[tier.id] = tier.minPoints;
+  }
+  return out;
+}
+function applyRankThresholds(custom) {
+  const clean = sanitizeRankThresholds(custom);
+  for (const tier of RANK_TIERS) {
+    tier.minPoints = clean[tier.id];
+  }
+  return clean;
+}
 var TITLES_CATALOG = [
   {
     id: "title_rookie",
@@ -3324,19 +3677,43 @@ var TITLES_CATALOG = [
     id: "title_death_defier",
     name: "Ngh\u1ECBch M\u1EC7nh Sinh T\u1ED3n",
     color: "#F43F5E",
-    description: "L\u1EADt k\xE8o \u1EDF ng\u01B0\u1EE1ng m\xE1u c\u1EF1c th\u1EA5p (\u2264 5% HP) t\u1EA1i \u0111\u1ED9 kh\xF3 Expert."
+    description: "L\u1EADt k\xE8o \u1EDF ng\u01B0\u1EE1ng m\xE1u c\u1EF1c th\u1EA5p (\u2264 10% HP) t\u1EA1i \u0111\u1ED9 kh\xF3 Hard/Expert."
   },
   {
     id: "title_skin_collector",
     name: "S\u01B0u T\u1EADp Huy\u1EC1n Tho\u1EA1i",
     color: "#C084FC",
-    description: "S\u1EDF h\u1EEFu t\u1EEB 8 Skin tr\u1EDF l\xEAn ho\u1EB7c quay tr\xFAng Skin Huy\u1EC1n Tho\u1EA1i."
+    description: "S\u1EDF h\u1EEFu t\u1EEB 5 Skin tr\u1EDF l\xEAn ho\u1EB7c quay tr\xFAng Skin Huy\u1EC1n Tho\u1EA1i."
   },
   {
     id: "title_legend",
     name: "Ch\xED T\xF4n Huy\u1EC1n Tho\u1EA1i",
     color: "#FACC15",
-    description: "Ch\u1EA1m m\u1ED1c Rank Huy\u1EC1n Tho\u1EA1i (2.600+ \u0110i\u1EC3m Rank)."
+    description: "Ch\u1EA1m m\u1ED1c Rank Huy\u1EC1n Tho\u1EA1i tr\xEAn b\u1EA3ng x\u1EBFp h\u1EA1ng."
+  },
+  {
+    id: "title_arena_veteran",
+    name: "C\u1EF1u Binh B\u1EA5t Di\u1EC7t",
+    color: "#F59E0B",
+    description: "Ho\xE0n th\xE0nh nhi\u1EC1u tr\u1EADn chi\u1EBFn b\u1EC1n b\u1EC9 v\xE0 l\xE0m ch\u1EE7 nh\u1ECBp \u0111\u1ED9 \u0111\u1EA5u tr\u01B0\u1EDDng."
+  },
+  {
+    id: "title_storm_walker",
+    name: "K\u1EBB D\u1EA1o B\u01B0\u1EDBc B\xE3o T\u1ED1",
+    color: "#22D3EE",
+    description: "Linh ho\u1EA1t th\xEDch nghi tr\u01B0\u1EDBc m\u1ECDi ki\u1EC3u th\u1EDDi ti\u1EBFt kh\u1EAFc nghi\u1EC7t."
+  },
+  {
+    id: "title_lucky_star",
+    name: "Ng\xF4i Sao May M\u1EAFn",
+    color: "#E879F9",
+    description: "Danh hi\u1EC7u l\u1EA5p l\xE1nh d\xE0nh cho c\xE1c tay quay Gacha v\xE0 V\xF2ng Quay \u0111\u1EA7y nh\xE2n ph\u1EA9m."
+  },
+  {
+    id: "title_raid_commander",
+    name: "Ch\u1EC9 Huy \u0110\u1ED9t K\xEDch",
+    color: "#FB7185",
+    description: "Th\u1EE7 l\u0129nh tinh nhu\u1EC7 d\u1EABn d\u1EAFt \u0111\u1ED3ng \u0111\u1ED9i chinh ph\u1EE5c Co-op Raid Boss."
   },
   {
     id: "title_mythical_sovereign",
@@ -3354,8 +3731,8 @@ function getTitleById(id) {
 // src/game/skins.ts
 var SKIN_BALANCE = {
   MIN_BUFF_PCT: 0.01,
-  MAX_BUFF_PCT: 0.05,
-  MAX_SKIN_BUFF_SPREAD: 0.05,
+  MAX_BUFF_PCT: 0.07,
+  MAX_SKIN_BUFF_SPREAD: 0.35,
   GACHA_COST_COINS: 220,
   GACHA_COIN_COSTS: {
     1: 220,
@@ -3384,7 +3761,7 @@ var SKIN_BALANCE = {
     },
     rare: {
       label: "Uncommon",
-      minBuff: 0.01,
+      minBuff: 0.02,
       maxBuff: 0.02,
       weight: 29,
       color: "#38BDF8",
@@ -3392,7 +3769,7 @@ var SKIN_BALANCE = {
     },
     epic: {
       label: "Rare",
-      minBuff: 0.01,
+      minBuff: 0.03,
       maxBuff: 0.03,
       weight: 10,
       color: "#C084FC",
@@ -3400,16 +3777,16 @@ var SKIN_BALANCE = {
     },
     legendary: {
       label: "Legend",
-      minBuff: 0.01,
-      maxBuff: 0.04,
+      minBuff: 0.05,
+      maxBuff: 0.05,
       weight: 1,
       color: "#FACC15",
       borderClass: "border-amber-400/70 bg-amber-950/40 text-amber-200"
     },
     mythical: {
       label: "Mythical",
-      minBuff: 0.01,
-      maxBuff: 0.05,
+      minBuff: 0.07,
+      maxBuff: 0.07,
       weight: 0.5,
       color: "#F43F5E",
       borderClass: "border-rose-400/80 bg-rose-950/45 text-rose-200"
@@ -3430,7 +3807,7 @@ function clampSkinBuffValue(value, rarity, isSecondary = false) {
   );
   if (!rarity) return Math.round(globalClamped * 100) / 100;
   const range = SKIN_BALANCE.RARITY_META[rarity];
-  const minBound = isSecondary && rarity !== "mythical" ? SKIN_BALANCE.MIN_BUFF_PCT : range.minBuff;
+  const minBound = range.minBuff;
   const rarityClamped = Math.max(minBound, Math.min(range.maxBuff, globalClamped));
   return Math.round(rarityClamped * 100) / 100;
 }
@@ -3449,7 +3826,7 @@ function getResolvedSkinBuffs(skin) {
   ];
 }
 function enforceSkinBuffSpreadCap(buffs, maxTotal = SKIN_BALANCE.MAX_SKIN_BUFF_SPREAD) {
-  const cap = Math.max(0, Math.min(SKIN_BALANCE.MAX_BUFF_PCT, maxTotal));
+  const cap = Math.max(0, maxTotal);
   const result = [];
   let remaining = cap;
   for (const b of buffs) {
@@ -3480,8 +3857,8 @@ function buildMultiStatBuffs(primaryStat, _primaryValue, rarity, charIndex) {
       jump: "speed"
     };
     return enforceSkinBuffSpreadCap([
-      { stat: primaryStat, value: 0.01 },
-      { stat: partnerMap[primaryStat], value: 0.01 }
+      { stat: primaryStat, value: 0.02 },
+      { stat: partnerMap[primaryStat], value: 0.02 }
     ]);
   }
   if (rarity === "epic") {
@@ -3498,26 +3875,26 @@ function buildMultiStatBuffs(primaryStat, _primaryValue, rarity, charIndex) {
     };
     const [s1, s2] = trioMap[primaryStat];
     return enforceSkinBuffSpreadCap([
-      { stat: primaryStat, value: 0.01 },
-      { stat: s1, value: 0.01 },
-      { stat: s2, value: 0.01 }
+      { stat: primaryStat, value: 0.03 },
+      { stat: s1, value: 0.03 },
+      { stat: s2, value: 0.03 }
     ]);
   }
   if (rarity === "mythical") {
     return enforceSkinBuffSpreadCap([
-      { stat: "damage", value: 0.01 },
-      { stat: "defense", value: 0.01 },
-      { stat: "speed", value: 0.01 },
-      { stat: "critRate", value: 0.01 },
-      { stat: "cdr", value: 0.01 }
+      { stat: "damage", value: 0.07 },
+      { stat: "defense", value: 0.07 },
+      { stat: "speed", value: 0.07 },
+      { stat: "critRate", value: 0.07 },
+      { stat: "cdr", value: 0.07 }
     ]);
   }
   const coreFour = ["damage", "defense", "critRate", "speed"];
-  const entries = [{ stat: primaryStat, value: 0.01 }];
+  const entries = [{ stat: primaryStat, value: 0.05 }];
   for (const st of coreFour) {
     if (st === primaryStat) continue;
     if (entries.length >= 4) break;
-    entries.push({ stat: st, value: 0.01 });
+    entries.push({ stat: st, value: 0.05 });
   }
   return enforceSkinBuffSpreadCap(entries);
 }
@@ -3771,6 +4148,26 @@ var CHAR_SKIN_TEMPLATES = [
       { suffix: "granite", titlePrefix: "\u0110\u1EA1i Ph\xE1o Tr\xE1n H\u1ED3ng", rarity: "epic", buffStat: "damage", buffValue: 0.03, primaryColor: "#EC4899", secondaryColor: "#111827", accentColor: "#38BDF8", auraColor: "#F43F5E" },
       { suffix: "emperor", titlePrefix: "Ch\xFA Thu\u1EADt Ph\xE1o \u0110\u1EBF", rarity: "legendary", buffStat: "damage", buffValue: 0.04, primaryColor: "#FACC15", secondaryColor: "#1E1B4B", accentColor: "#F43F5E", auraColor: "#F472B6" }
     ]
+  },
+  {
+    charId: "hakari",
+    charName: "Hakari",
+    presets: [
+      { suffix: "tokyo", titlePrefix: "H\u1ECDc Vi\u1EC7n Tokyo", rarity: "common", buffStat: "hp", buffValue: 0.01, primaryColor: "#1E293B", secondaryColor: "#0F172A", accentColor: "#86EFAC", auraColor: "#4ADE80" },
+      { suffix: "fever", titlePrefix: "S\u1ED1t S\xF2ng B\u1EA1c", rarity: "rare", buffStat: "speed", buffValue: 0.02, primaryColor: "#6D28D9", secondaryColor: "#1E1B4B", accentColor: "#F472B6", auraColor: "#E879F9" },
+      { suffix: "crimson", titlePrefix: "T\xE0u T\xECnh \u0110\u1ECF Th\u1EAFm", rarity: "epic", buffStat: "critRate", buffValue: 0.03, primaryColor: "#BE123C", secondaryColor: "#18181B", accentColor: "#FACC15", auraColor: "#FB7185" },
+      { suffix: "jackpot", titlePrefix: "\u0110\u1ED9c \u0110\u1EAFc 777", rarity: "legendary", buffStat: "damage", buffValue: 0.04, primaryColor: "#065F46", secondaryColor: "#022C22", accentColor: "#FACC15", auraColor: "#4ADE80" }
+    ]
+  },
+  {
+    charId: "luffy",
+    charName: "Luffy",
+    presets: [
+      { suffix: "gear2", titlePrefix: "Gear 2", rarity: "rare", buffStat: "speed", buffValue: 0.02, primaryColor: "#FB7185", secondaryColor: "#1E3A8A", accentColor: "#FFE4E6", auraColor: "#FDA4AF" },
+      { suffix: "gear3", titlePrefix: "Gear 3", rarity: "epic", buffStat: "hp", buffValue: 0.03, primaryColor: "#991B1B", secondaryColor: "#090D16", accentColor: "#FACC15", auraColor: "#EF4444" },
+      { suffix: "gear4", titlePrefix: "Gear 4", rarity: "epic", buffStat: "damage", buffValue: 0.03, primaryColor: "#7F1D1D", secondaryColor: "#090D16", accentColor: "#F43F5E", auraColor: "#DC2626" },
+      { suffix: "gear5", titlePrefix: "Gear 5", rarity: "legendary", buffStat: "damage", buffValue: 0.04, primaryColor: "#F8FAFC", secondaryColor: "#E2E8F0", accentColor: "#FACC15", auraColor: "#FEF08A" }
+    ]
   }
 ];
 var CHARACTER_SKINS = CHAR_SKIN_TEMPLATES.flatMap((entry, charIdx) => {
@@ -3797,8 +4194,8 @@ var CHARACTER_SKINS = CHAR_SKIN_TEMPLATES.flatMap((entry, charIdx) => {
     name: `${entry.charName} Prime`,
     rarity: "mythical",
     buffStat: "damage",
-    buffValue: 0.05,
-    buffs: buildMultiStatBuffs("damage", 0.05, "mythical", charIdx),
+    buffValue: 0.07,
+    buffs: buildMultiStatBuffs("damage", 0.07, "mythical", charIdx),
     primaryColor: "#F43F5E",
     secondaryColor: "#0F172A",
     accentColor: "#FACC15",
@@ -3850,22 +4247,28 @@ function sanitizeShowcaseSkins(raw, ownedSkins) {
   }
   return out;
 }
-function rollSkinGachaServer(ownedSkins, epicPity, legendaryPity, forceMinUncommonPlus = false, mythicalPity = 0) {
+function rollSkinGachaServer(ownedSkins, epicPity, legendaryPity, forceMinUncommonPlus = false, mythicalPity = 0, luckBoostPct = 0) {
   let rolledRarity;
   if (mythicalPity + 1 >= SKIN_BALANCE.GACHA_MYTHICAL_PITY) {
     rolledRarity = "mythical";
   } else if (legendaryPity + 1 >= SKIN_BALANCE.GACHA_LEGENDARY_PITY) {
     rolledRarity = "legendary";
   } else if (epicPity + 1 >= SKIN_BALANCE.GACHA_EPIC_PITY) {
-    rolledRarity = Math.random() < 0.09 ? "legendary" : "epic";
+    rolledRarity = Math.random() < 0.09 * (1 + Math.max(0, luckBoostPct)) ? "legendary" : "epic";
   } else {
     const weights = SKIN_BALANCE.RARITY_META;
-    const total = weights.common.weight + weights.rare.weight + weights.epic.weight + weights.legendary.weight + weights.mythical.weight;
+    const luckMult = 1 + Math.max(0, luckBoostPct);
+    const wMyth = weights.mythical.weight * luckMult;
+    const wLeg = weights.legendary.weight * luckMult;
+    const wEpic = weights.epic.weight * luckMult;
+    const wRare = weights.rare.weight;
+    const wCommon = weights.common.weight;
+    const total = wCommon + wRare + wEpic + wLeg + wMyth;
     let r = Math.random() * total;
-    if (r < weights.mythical.weight) rolledRarity = "mythical";
-    else if ((r -= weights.mythical.weight) < weights.legendary.weight) rolledRarity = "legendary";
-    else if ((r -= weights.legendary.weight) < weights.epic.weight) rolledRarity = "epic";
-    else if ((r -= weights.epic.weight) < weights.rare.weight) rolledRarity = "rare";
+    if (r < wMyth) rolledRarity = "mythical";
+    else if ((r -= wMyth) < wLeg) rolledRarity = "legendary";
+    else if ((r -= wLeg) < wEpic) rolledRarity = "epic";
+    else if ((r -= wEpic) < wRare) rolledRarity = "rare";
     else rolledRarity = "common";
   }
   if (forceMinUncommonPlus && rolledRarity === "common") {
@@ -4081,11 +4484,11 @@ var ACCESSORIES = [
     name: "T\xF9 V\xE0 Khai Cu\u1ED9c",
     category: "ring",
     price: 300,
-    description: "L\u1EE3i th\u1EBF \u0111\u1EA7u round v\u1EDBi s\u1EB5n N\u1ED9 nh\u01B0ng l\xE0m gi\u1EA3m kh\u1EA3 n\u0103ng ch\u1ECBu kh\u1ED1ng ch\u1EBF.",
-    strength: "+28 N\u1ED9 \u0111\u1EA7u Round & +12% T\xEDch N\u1ED9",
+    description: "L\u1EE3i th\u1EBF \u0111\u1EA7u round v\u1EDBi s\u1EB5n N\u1ED9 (t\u1ED1i \u0111a 40% \u1EDF Lv.10) nh\u01B0ng gi\u1EA3m nh\u1EB9 kh\xE1ng kh\u1ED1ng ch\u1EBF.",
+    strength: "+17 N\u1ED9 \u0111\u1EA7u Round (40 N\u1ED9 \u1EDF Lv.10) & +12% T\xEDch N\u1ED9",
     weakness: "+10% Th\u1EDDi gian b\u1ECB kh\u1ED1ng ch\u1EBF",
     color: "#FBBF24",
-    bonuses: { startingRage: 28, rageGainPct: 0.12, statusResistPct: -0.1 }
+    bonuses: { startingRage: 17, rageGainPct: 0.12, statusResistPct: -0.1 }
   }
 ];
 var ACHIEVEMENTS = [
@@ -4093,199 +4496,210 @@ var ACHIEVEMENTS = [
     id: "ach_first_win",
     title: "Chi\u1EBFn Th\u1EAFng \u0110\u1EA7u Ti\xEAn",
     description: "\u0110\xE1nh b\u1EA1i Bot (Normal tr\u1EDF l\xEAn) l\u1EA7n \u0111\u1EA7u ti\xEAn.",
-    reward: 25
+    reward: 50,
+    titleRewardId: "title_arena_veteran"
   },
   {
     id: "ach_combo_10",
     title: "B\u1EADc Th\u1EA7y Li\xEAn Ho\xE0n",
-    description: "Th\u1EF1c hi\u1EC7n chu\u1ED7i Combo t\u1EEB 12 hit tr\u1EDF l\xEAn tr\u01B0\u1EDBc Bot (Normal+).",
-    reward: 35
+    description: "Th\u1EF1c hi\u1EC7n chu\u1ED7i Combo t\u1EEB 8 hit tr\u1EDF l\xEAn tr\u01B0\u1EDBc Bot (Normal+).",
+    reward: 55
   },
   {
     id: "ach_combo_20",
     title: "V\u0169 \u0110i\u1EC7u H\u1EE7y Di\u1EC7t",
-    description: "Th\u1EF1c hi\u1EC7n chu\u1ED7i Combo t\u1EEB 22 hit tr\u1EDF l\xEAn tr\u01B0\u1EDBc Bot (Hard+).",
-    reward: 65
+    description: "Th\u1EF1c hi\u1EC7n chu\u1ED7i Combo t\u1EEB 14 hit tr\u1EDF l\xEAn tr\u01B0\u1EDBc Bot (Normal+).",
+    reward: 90
   },
   {
     id: "ach_expert_bot",
     title: "Th\u1EE3 S\u0103n Cao Th\u1EE7",
-    description: "\u0110\xE1nh b\u1EA1i Bot \u0111\u1ED9 kh\xF3 Expert trong tr\u1EADn BO3 ho\u1EB7c BO5.",
-    reward: 100
+    description: "\u0110\xE1nh b\u1EA1i Bot \u0111\u1ED9 kh\xF3 Hard ho\u1EB7c Expert 1 l\u1EA7n.",
+    reward: 130
   },
   {
     id: "ach_collector_3",
     title: "Nh\xE0 S\u01B0u T\u1EA7m",
-    description: "M\u1EDF kh\xF3a \xEDt nh\u1EA5t 3 nh\xE2n v\u1EADt trong Shop.",
-    reward: 80
+    description: "M\u1EDF kh\xF3a \xEDt nh\u1EA5t 2 nh\xE2n v\u1EADt m\u1EDBi trong Shop.",
+    reward: 100
   },
   {
     id: "ach_ten_kills",
     title: "\u0110\u1EA5u S\u0129 B\u1EA5t B\u1EA1i",
-    description: "T\xEDch l\u0169y 50 m\u1EA1ng h\u1EA1 g\u1EE5c (Kills) khi \u0111\u1EA5u v\u1EDBi Bot.",
-    reward: 55
+    description: "T\xEDch l\u0169y 20 m\u1EA1ng h\u1EA1 g\u1EE5c (Kills) khi \u0111\u1EA5u v\u1EDBi Bot.",
+    reward: 80
   },
   {
     id: "ach_combo_35",
     title: "Huy\u1EC1n Tho\u1EA1i Li\xEAn Ho\xE0n",
-    description: "Th\u1EF1c hi\u1EC7n chu\u1ED7i Combo t\u1EEB 35 hit tr\u1EDF l\xEAn tr\u01B0\u1EDBc Bot (Hard tr\u1EDF l\xEAn).",
-    reward: 120
+    description: "Th\u1EF1c hi\u1EC7n chu\u1ED7i Combo t\u1EEB 20 hit tr\u1EDF l\xEAn tr\u01B0\u1EDBc Bot (Normal+).",
+    reward: 150
   },
   {
     id: "ach_expert_flawless",
     title: "V\xF4 Khuy\u1EBFt Tuy\u1EC7t \u0110\u1ED1i",
-    description: "Th\u1EAFng Bot \u0111\u1ED9 kh\xF3 Expert (BO3/BO5) m\xE0 kh\xF4ng thua m\u1ED9t round n\xE0o.",
-    reward: 180
+    description: "Th\u1EAFng Bot \u0111\u1ED9 kh\xF3 Hard/Expert m\xE0 kh\xF4ng thua m\u1ED9t round n\xE0o.",
+    reward: 200
   },
   {
     id: "ach_clutch_comeback",
     title: "L\u1EADt K\xE8o Sinh T\u1EED",
-    description: "Th\u1EAFng m\u1ED9t tr\u1EADn \u0111\u1EA5u tr\u01B0\u1EDBc Bot (Hard tr\u1EDF l\xEAn) sau khi t\u1EEBng xu\u1ED1ng d\u01B0\u1EDBi 10% HP.",
+    description: "Th\u1EAFng m\u1ED9t tr\u1EADn \u0111\u1EA5u tr\u01B0\u1EDBc Bot (Normal+) sau khi t\u1EEBng xu\u1ED1ng d\u01B0\u1EDBi 20% HP.",
     reward: 150
   },
   {
     id: "ach_no_acc_expert",
     title: "Tay Kh\xF4ng B\u1EAFt Gi\u1EB7c",
-    description: "\u0110\xE1nh b\u1EA1i Bot Expert (BO3/BO5) m\xE0 kh\xF4ng trang b\u1ECB b\u1EA5t k\u1EF3 ph\u1EE5 ki\u1EC7n n\xE0o.",
-    reward: 220
+    description: "\u0110\xE1nh b\u1EA1i Bot Hard/Expert m\xE0 kh\xF4ng trang b\u1ECB ph\u1EE5 ki\u1EC7n n\xE0o.",
+    reward: 200
   },
   {
     id: "ach_kills_200",
     title: "T\u1EED Th\u1EA7n \u0110\u1EA5u Tr\u01B0\u1EDDng",
-    description: "T\xEDch l\u0169y 200 m\u1EA1ng h\u1EA1 g\u1EE5c (Kills) khi \u0111\u1EA5u v\u1EDBi Bot (Normal tr\u1EDF l\xEAn).",
-    reward: 200
+    description: "T\xEDch l\u0169y 60 m\u1EA1ng h\u1EA1 g\u1EE5c (Kills) khi \u0111\u1EA5u v\u1EDBi Bot (Normal+).",
+    reward: 220
   },
   {
     id: "ach_full_roster",
     title: "B\xE1 Ch\u1EE7 Danh S\xE1ch",
-    description: "M\u1EDF kh\xF3a to\xE0n b\u1ED9 c\xE1c \u0111\u1EA5u s\u0129 trong \u0111\u1EA5u tr\u01B0\u1EDDng.",
+    description: "M\u1EDF kh\xF3a t\u1EEB 8 \u0111\u1EA5u s\u0129 tr\u1EDF l\xEAn trong \u0111\u1EA5u tr\u01B0\u1EDDng.",
     reward: 350
   },
   {
     id: "ach_max_acc_10",
-    title: "Trang B\u1ECB Th\u1EA7n Tho\u1EA1i",
-    description: "N\xE2ng c\u1EA5p \xEDt nh\u1EA5t 1 ph\u1EE5 ki\u1EC7n l\xEAn c\u1EA5p t\u1ED1i \u0111a Lv.10.",
-    reward: 250
+    title: "Trang B\u1ECB Cao C\u1EA5p",
+    description: "N\xE2ng c\u1EA5p \xEDt nh\u1EA5t 1 ph\u1EE5 ki\u1EC7n l\xEAn t\u1EEB Lv.5 tr\u1EDF l\xEAn.",
+    reward: 200
+  },
+  {
+    id: "ach_all_chars_max_lv",
+    title: "B\u1EADc Th\u1EA7y To\xE0n Di\u1EC7n",
+    description: "N\xE2ng c\u1EA5p t\u1EA5t c\u1EA3 nh\xE2n v\u1EADt trong \u0111\u1EA5u tr\u01B0\u1EDDng l\xEAn c\u1EA5p t\u1ED1i \u0111a (Lv. Max).",
+    reward: 1500,
+    ticketReward: 6,
+    category: "general"
   },
   {
     id: "ach_expert_5",
     title: "K\u1EBB Th\u1ED1ng Tr\u1ECB Expert",
-    description: "\u0110\u1EA1t 5 tr\u1EADn th\u1EAFng tr\u01B0\u1EDBc Bot \u0111\u1ED9 kh\xF3 Expert.",
-    reward: 150
+    description: "\u0110\u1EA1t 3 tr\u1EADn th\u1EAFng tr\u01B0\u1EDBc Bot \u0111\u1ED9 kh\xF3 Expert.",
+    reward: 180
   },
   {
     id: "ach_expert_15",
     title: "Huy\u1EC1n Tho\u1EA1i Expert",
-    description: "\u0110\u1EA1t 15 tr\u1EADn th\u1EAFng tr\u01B0\u1EDBc Bot \u0111\u1ED9 kh\xF3 Expert.",
+    description: "\u0110\u1EA1t 5 tr\u1EADn th\u1EAFng tr\u01B0\u1EDBc Bot \u0111\u1ED9 kh\xF3 Expert.",
     reward: 320
   },
   {
     id: "ach_boss_expert_win",
-    title: "S\xE1t Th\u1EE7 Boss Expert",
-    description: "\u0110\xE1nh b\u1EA1i Boss \u0111\u1ED9 kh\xF3 Expert l\u1EA7n \u0111\u1EA7u ti\xEAn.",
-    reward: 220
+    title: "S\xE1t Th\u1EE7 Boss",
+    description: "\u0110\xE1nh b\u1EA1i Boss H\u1EAFc \u0110\u1EBF H\u01B0 Kh\xF4ng (Normal tr\u1EDF l\xEAn) l\u1EA7n \u0111\u1EA7u ti\xEAn.",
+    reward: 250
   },
   {
     id: "ach_boss_expert_5",
     title: "Th\u1EE3 S\u0103n Tr\xF9m Cu\u1ED1i",
-    description: "\u0110\xE1nh b\u1EA1i Boss \u0111\u1ED9 kh\xF3 Expert 5 l\u1EA7n.",
-    reward: 450,
+    description: "\u0110\xE1nh b\u1EA1i Boss H\u1EAFc \u0110\u1EBF H\u01B0 Kh\xF4ng 2 l\u1EA7n.",
+    reward: 420,
     category: "general"
   },
-  // Nhóm Hoàn hảo (Expert)
+  // Nhóm Kỹ Năng Cao (dễ tiếp cận hơn)
   {
     id: "ach_exp_round_no_hit",
-    title: "Ho\xE0n H\u1EA3o Tuy\u1EC7t \u0110\u1ED1i",
-    description: "Th\u1EAFng 1 round \u1EDF \u0111\u1ED9 kh\xF3 Expert m\xE0 kh\xF4ng b\u1ECB tr\xFAng \u0111\xF2n n\xE0o.",
+    title: "Ph\xF2ng Ng\u1EF1 Ho\xE0n H\u1EA3o",
+    description: "Th\u1EAFng 1 round \u1EDF \u0111\u1ED9 kh\xF3 Hard/Expert v\u1EDBi HP c\xF2n l\u1EA1i tr\xEAn 70%.",
     reward: 180,
     category: "expert_perfect"
   },
   {
     id: "ach_exp_match_no_hit",
     title: "B\u1EA5t Kh\u1EA3 X\xE2m Ph\u1EA1m",
-    description: "Th\u1EAFng tr\u1ECDn tr\u1EADn \u0111\u1EA5u \u0111\u1ED9 kh\xF3 Expert m\xE0 kh\xF4ng b\u1ECB tr\xFAng b\u1EA5t k\u1EF3 \u0111\xF2n n\xE0o.",
-    reward: 360,
+    description: "Th\u1EAFng 1 tr\u1EADn \u1EDF \u0111\u1ED9 kh\xF3 Hard/Expert m\xE0 kh\xF4ng thua round n\xE0o.",
+    reward: 320,
     category: "expert_perfect",
     titleRewardId: "title_untouchable"
   },
   {
     id: "ach_exp_boss_no_hp",
-    title: "K\u1EBB Di\u1EC7t H\u1EAFc \u0110\u1EBF Ho\xE0n M\u1EF9",
-    description: "H\u1EA1 g\u1EE5c Boss H\u1EAFc \u0110\u1EBF H\u01B0 Kh\xF4ng \u1EDF \u0111\u1ED9 kh\xF3 Expert m\xE0 kh\xF4ng m\u1EA5t m\xE1u. Th\u01B0\u1EDFng: 5.000 xu + 8 V\xE9 Gacha Skin.",
-    reward: 5e3,
-    ticketReward: 8,
+    title: "K\u1EBB Di\u1EC7t H\u1EAFc \u0110\u1EBF",
+    description: "H\u1EA1 g\u1EE5c Boss H\u1EAFc \u0110\u1EBF H\u01B0 Kh\xF4ng \u1EDF \u0111\u1ED9 kh\xF3 Hard ho\u1EB7c Expert.",
+    reward: 1200,
+    ticketReward: 4,
     category: "expert_perfect",
     titleRewardId: "title_boss_slayer"
   },
   {
     id: "ach_raid_team_no_death",
     title: "\u0110\u1ED9i H\xECnh B\u1EA5t T\u1EED",
-    description: "Ho\xE0n th\xE0nh Co-op Raid Boss Online m\xE0 c\u1EA3 \u0111\u1ED9i kh\xF4ng c\xF3 th\xE0nh vi\xEAn n\xE0o g\u1EE5c ch\u1EBFt.",
+    description: "Ho\xE0n th\xE0nh Co-op Raid Boss Online c\xF9ng \u0111\u1ED3ng \u0111\u1ED9i.",
     reward: 450,
+    ticketReward: 3,
     category: "expert_perfect",
     titleRewardId: "title_immortal_squad"
   },
-  // Nhóm Máu thấp (Expert)
+  // Nhóm Lội Ngược Dòng
   {
     id: "ach_exp_lowhp_5",
     title: "V\u1EF1c Th\u1EB3m H\u1ED3i Sinh",
-    description: "Chi\u1EBFn th\u1EAFng tr\u1EADn \u0111\u1EA5u \u0111\u1ED9 kh\xF3 Expert sau khi HP t\u1EEBng t\u1EE5t xu\u1ED1ng \u2264 5%.",
-    reward: 240,
+    description: "Chi\u1EBFn th\u1EAFng tr\u1EADn \u0111\u1EA5u \u0111\u1ED9 kh\xF3 Normal+ sau khi HP t\u1EEBng t\u1EE5t xu\u1ED1ng \u2264 15%.",
+    reward: 220,
     category: "expert_lowhp",
     titleRewardId: "title_death_defier"
   },
   {
     id: "ach_exp_round_lowhp_3",
     title: "S\u1EE3i Ch\u1EC9 Ng\xE0n C\xE2n",
-    description: "Th\u1EAFng 1 round \u0111\u1ED9 kh\xF3 Expert v\u1EDBi HP cu\u1ED1i round \u2264 3%.",
-    reward: 220,
+    description: "Th\u1EAFng 1 round v\u1EDBi HP cu\u1ED1i round \u2264 15%.",
+    reward: 180,
     category: "expert_lowhp"
   },
   {
     id: "ach_boss_lowhp_10",
     title: "Ngh\u1ECBch Thi\xEAn Tr\u1EA3m \u0110\u1EBF",
-    description: "H\u1EA1 g\u1EE5c Boss sau khi HP t\u1EEBng t\u1EE5t xu\u1ED1ng \u2264 10%.",
-    reward: 280,
+    description: "H\u1EA1 g\u1EE5c Boss sau khi HP t\u1EEBng t\u1EE5t xu\u1ED1ng \u2264 25%.",
+    reward: 260,
     category: "expert_lowhp"
   },
   // Nhóm Bộ Sưu Tập, Gacha & Trang Trí
   {
     id: "ach_gacha_first_legend",
     title: "\xC1nh Kim Huy\u1EC1n Tho\u1EA1i",
-    description: "S\u1EDF h\u1EEFu \xEDt nh\u1EA5t 1 Skin b\u1EADc Legendary t\u1EEB Gacha.",
-    reward: 250,
+    description: "S\u1EDF h\u1EEFu \xEDt nh\u1EA5t 1 Skin b\u1EADc Legend t\u1EEB Gacha.",
+    reward: 280,
     ticketReward: 2,
-    category: "collection"
+    category: "collection",
+    titleRewardId: "title_lucky_star"
   },
   {
     id: "ach_gacha_legend_5",
     title: "Nh\xE0 Bu\xF4n \xC1nh Kim",
-    description: "S\u1EDF h\u1EEFu t\u1EEB 5 Skin b\u1EADc Legendary tr\u1EDF l\xEAn.",
-    reward: 600,
-    ticketReward: 5,
+    description: "S\u1EDF h\u1EEFu t\u1EEB 3 Skin b\u1EADc Legend tr\u1EDF l\xEAn.",
+    reward: 550,
+    ticketReward: 4,
     category: "collection"
   },
   {
     id: "ach_gacha_first_mythical",
     title: "Ch\u1EA1m T\u1EDBi Th\u1EA7n Tho\u1EA1i",
     description: "S\u1EDF h\u1EEFu \xEDt nh\u1EA5t 1 Skin b\u1EADc Mythical t\u1EEB Gacha.",
-    reward: 500,
+    reward: 600,
     ticketReward: 5,
     category: "collection"
   },
   {
     id: "ach_gacha_mythical_5",
     title: "H\u1ECDc Gi\u1EA3 Th\u1EA7n Tho\u1EA1i",
-    description: "S\u1EDF h\u1EEFu t\u1EEB 5 Skin b\u1EADc Mythical tr\u1EDF l\xEAn.",
+    description: "S\u1EDF h\u1EEFu t\u1EEB 2 Skin b\u1EADc Mythical tr\u1EDF l\xEAn.",
     reward: 1e3,
-    ticketReward: 8,
+    ticketReward: 6,
     category: "collection"
   },
   {
     id: "ach_all_mythical_skins",
-    title: "Ch\xED T\xF4n To\xE0n B\u1ED9 Mythical",
-    description: "M\u1EDF kh\xF3a T\u1EA4T C\u1EA2 Skin Mythical trong game. Th\u01B0\u1EDFng \u0111\u1ED9c quy\u1EC1n: Khung Hoa D\xE2y & B\u1EA3ng T\xEAn R\u1EEBng Xanh (kh\xF4ng k\xE8m xu/v\xE9).",
-    reward: 0,
+    title: "Ch\xED T\xF4n Th\u1EA7n Tho\u1EA1i",
+    description: "M\u1EDF kh\xF3a t\u1EEB 3 Skin Mythical tr\u1EDF l\xEAn. Th\u01B0\u1EDFng: +3.000 Xu, Danh hi\u1EC7u Hoa R\u1EEBng Th\u1EA7n Tho\u1EA1i & Khung \u0111\u1ED9c quy\u1EC1n.",
+    reward: 3e3,
     category: "collection",
     titleRewardId: "title_mythical_sovereign",
     cosmeticRewardId: "frame_mythical_exclusive",
@@ -4294,24 +4708,25 @@ var ACHIEVEMENTS = [
   {
     id: "ach_cosmetic_5",
     title: "T\xEDn \u0110\u1ED3 Th\u1EDDi Trang",
-    description: "M\u1EDF kh\xF3a 5 m\xF3n trang tr\xED (khung h\u1ED3 s\u01A1 / hi\u1EC7u \u1EE9ng / model) trong Shop.",
+    description: "M\u1EDF kh\xF3a 3 m\xF3n trang tr\xED trong Shop.",
     reward: 180,
     ticketReward: 1,
-    category: "collection"
+    category: "collection",
+    titleRewardId: "title_storm_walker"
   },
   {
     id: "ach_cosmetic_15",
     title: "B\u1EADc Th\u1EA7y Trang Tr\xED",
-    description: "M\u1EDF kh\xF3a 15 m\xF3n trang tr\xED trong Shop.",
-    reward: 450,
+    description: "M\u1EDF kh\xF3a 8 m\xF3n trang tr\xED trong Shop.",
+    reward: 420,
     ticketReward: 3,
     category: "collection"
   },
   {
     id: "ach_all_30_cosmetics",
-    title: "B\xE1 Ch\u1EE7 Trang Tr\xED (30/30)",
-    description: "M\u1EDF kh\xF3a FULL 30 trang tr\xED trong Shop. Th\u01B0\u1EDFng \u0111\u1ED9c quy\u1EC1n: Hi\u1EC7u \u1EE8ng H\u1ED3 S\u01A1 V\u1ECBt L\u1EB7n (kh\xF4ng k\xE8m xu/v\xE9).",
-    reward: 0,
+    title: "B\xE1 Ch\u1EE7 Trang Tr\xED",
+    description: "M\u1EDF kh\xF3a 15 m\xF3n trang tr\xED trong Shop. Th\u01B0\u1EDFng \u0111\u1ED9c quy\u1EC1n: Hi\u1EC7u \u1EE8ng H\u1ED3 S\u01A1 V\u1ECBt L\u1EB7n.",
+    reward: 500,
     category: "collection",
     cosmeticRewardId: "frame_duck_exclusive",
     exclusiveReward: true
@@ -4321,30 +4736,31 @@ var ACHIEVEMENTS = [
     id: "ach_online_first_match",
     title: "Nh\u1EADp Cu\u1ED9c \u0110\u1EA5u Tr\u01B0\u1EDDng M\u1EA1ng",
     description: "Ho\xE0n th\xE0nh tr\u1EADn \u0111\u1EA5u Online PvP ho\u1EB7c Co-op Raid \u0111\u1EA7u ti\xEAn.",
-    reward: 100,
+    reward: 120,
     ticketReward: 1,
-    category: "online"
+    category: "online",
+    titleRewardId: "title_raid_commander"
   },
   {
     id: "ach_online_win_1",
     title: "Chi\u1EBFn Th\u1EAFng Tr\u1EF1c Tuy\u1EBFn",
     description: "Gi\xE0nh chi\u1EBFn th\u1EAFng 1 tr\u1EADn Online PvP ho\u1EB7c Co-op Raid.",
-    reward: 150,
+    reward: 160,
     ticketReward: 2,
     category: "online"
   },
   {
     id: "ach_online_matches_10",
     title: "Chi\u1EBFn Binh Li\xEAn M\u1EA1ng",
-    description: "Tham gia \u0111\u1EE7 10 tr\u1EADn \u0111\u1EA5u Online.",
-    reward: 250,
+    description: "Tham gia \u0111\u1EE7 5 tr\u1EADn \u0111\u1EA5u Online.",
+    reward: 240,
     ticketReward: 2,
     category: "online"
   },
   {
     id: "ach_online_win_5",
     title: "Cao Th\u1EE7 Ph\xF2ng \u0110\u1EA5u",
-    description: "Gi\xE0nh chi\u1EBFn th\u1EAFng 5 tr\u1EADn Online.",
+    description: "Gi\xE0nh chi\u1EBFn th\u1EAFng 3 tr\u1EADn Online.",
     reward: 300,
     ticketReward: 3,
     category: "online"
@@ -4352,25 +4768,25 @@ var ACHIEVEMENTS = [
   {
     id: "ach_online_streak_3",
     title: "Chu\u1ED7i Th\u1EAFng R\u1EF1c L\u1EEDa",
-    description: "Th\u1EAFng li\xEAn ti\u1EBFp 3 tr\u1EADn Online m\xE0 kh\xF4ng thua.",
+    description: "Th\u1EAFng li\xEAn ti\u1EBFp 2 tr\u1EADn Online m\xE0 kh\xF4ng thua.",
     reward: 350,
-    ticketReward: 4,
+    ticketReward: 3,
     category: "online"
   },
   {
     id: "ach_online_win_15",
     title: "\u0110\u1ED9c C\xF4 C\u1EA7u B\u1EA1i Online",
-    description: "Gi\xE0nh chi\u1EBFn th\u1EAFng 15 tr\u1EADn Online.",
-    reward: 600,
+    description: "Gi\xE0nh chi\u1EBFn th\u1EAFng 8 tr\u1EADn Online.",
+    reward: 580,
     ticketReward: 5,
     category: "online"
   },
   {
     id: "ach_online_win_30",
     title: "B\xE1 V\u01B0\u01A1ng \u0110\u1EA5u Tr\u01B0\u1EDDng M\u1EA1ng",
-    description: "Gi\xE0nh chi\u1EBFn th\u1EAFng 30 tr\u1EADn Online.",
-    reward: 1200,
-    ticketReward: 8,
+    description: "Gi\xE0nh chi\u1EBFn th\u1EAFng 15 tr\u1EADn Online.",
+    reward: 1e3,
+    ticketReward: 7,
     category: "online"
   }
 ];
@@ -4526,6 +4942,9 @@ var DEFAULT_SAVE_DATA = {
   unlockedTitles: ["title_rookie"],
   equippedTitle: "title_rookie",
   profileHidden: false,
+  profileVisibility: "public",
+  activeBoosts: { luckUntil: 0, coinUntil: 0, damageUntil: 0, regenUntil: 0 },
+  botAntiFarm: { charId: "", streak: 0, bannedUntilByChar: {} },
   rankPoints: RANK_BALANCE.INITIAL_POINTS,
   fastestRaidMs: null,
   charMatchStats: {},
@@ -4619,45 +5038,49 @@ var DEFAULT_WHATS_NEW_GIFTCODES = [
   { code: "UPDATE7VUIVE", reward: "300 Xu" }
 ];
 var DEFAULT_WHATS_NEW = {
-  version: "UPDATE 9",
-  subtitle: "Nh\xE2n v\u1EADt Ryu \u2022 Cosmetic 0% PvP \u2022 Slot Ph\u1EE5 Ki\u1EC7n \u2022 C\xE2n b\u1EB1ng Buff Skin \u2264 5%",
+  version: "UPDATE 11",
+  subtitle: "Shop Ng\xE0y \u2022 Nhi\u1EC7m V\u1EE5 Th\xF4ng Minh \u2022 V\xF2ng Quay V\xE9 Gacha \u2022 Bot N\u1ED5i \u0110i\xEAn \u2022 Khoe Mythical C\u1EA7u V\u1ED3ng",
   updatedAt: 0,
   sections: [
     {
-      badge: "NH\xC2N V\u1EACT M\u1EDAI",
+      badge: "SHOP NG\xC0Y & GACHA",
       badgeColor: "rose",
-      title: "Nh\xE2n v\u1EADt m\u1EDBi: Ryu (Ishigori Ryu \xB7 Jujutsu Kaisen)",
+      title: "Shop Ng\xE0y \u0110\u1ED3ng B\u1ED9 To\xE0n Server & Khoe Skin Mythical C\u1EA7u V\u1ED3ng",
       items: [
-        'N\u1ED9i t\u1EA1i Qu\xE1 Nhi\u1EC7t: \u0110\u1ED3ng h\u1ED3 0\u2013100% b\xEAn ph\u1EA3i nh\xE2n v\u1EADt. Khi qu\xE1 nhi\u1EC7t kh\xF3a Chi\xEAu 1 & 3; nh\u1EA3y 2 l\u1EA7n r\u1ED3i \u0111\xE1nh th\u01B0\u1EDDng tr\xEAn kh\xF4ng hi\u1EC7n "t\u1EA1o d\xE1ng nice!" (-60% nhi\u1EC7t, 1s); \u0111\u1EA1t 100% t\u1EF1 r\xFAt l\u01B0\u1EE3c ch\u1EA3i t\xF3c v\u1EC1 0% (2.25s).',
-        "Chi\xEAu 1 (Granite Blast): Tap 25 s\xE1t th\u01B0\u01A1ng / Hold 50 s\xE1t th\u01B0\u01A1ng (t\xEDch l\u1EF1c 1.1s), h\u1ED3i 0.5s, g\xE2y cho\xE1ng, ph\xE1 block (+20% nhi\u1EC7t).",
-        "Chi\xEAu 2 (Unsatisfied): T\u1ED1c bi\u1EBFn ra \u0111\u1EB1ng sau \u0111\u1EA5m 2 ph\xE1t, h\u1EA5t tung l\xEAn tr\u1EDDi r\u1ED3i nh\u1EA3y l\xEAn \u0111\u1EA5m 1 c\xFA s\xE9t (1s, t\u1ED5ng 200 s\xE1t th\u01B0\u01A1ng, cho\xE1ng full, ph\xE1 block, h\u1ED3i 10s).",
-        "Chi\xEAu 3 (Appetizer): B\u1EAFn 3 tia Granite Blast ngang v\u1EC1 ph\xEDa tr\u01B0\u1EDBc (26 s\xE1t th\u01B0\u01A1ng/tia, g\xE2y cho\xE1ng, h\u1ED3i 8s, c\xF3 th\u1EC3 ch\u1EB7n, +30% nhi\u1EC7t). N\u1ED9: tia n\u0103ng l\u01B0\u1EE3ng c\u1EF1c r\u1ED9ng 3s r\u1ED3i \u0111\u1EA9y nhi\u1EC7t l\xEAn 100%."
+        "Shop Ng\xE0y m\u1EDBi b\xE1n 2 v\u1EADt ph\u1EA9m m\u1ED7i ng\xE0y v\u1EDBi s\u1ED1 l\u01B0\u1EE3ng ng\u1EABu nhi\xEAn 5\u201310 (mua s\u1EBD tr\u1EEB t\u1ED3n kho tr\u1EF1c ti\u1EBFp cho to\xE0n server): Boost May M\u1EAFn (+10% Gacha, 10 ph\xFAt) & Boost Coin (+25% Xu tr\u1EADn, 10 ph\xFAt) \u2014 mua nhi\u1EC1u c\u1ED9ng d\u1ED3n th\u1EDDi gian.",
+        "V\xF2ng Quay May M\u1EAFn h\xE0ng ng\xE0y \u0111\u1ED5i to\xE0n b\u1ED9 ph\u1EA7n th\u01B0\u1EDFng sang 100% V\xE9 Gacha Skin (1\u201310 V\xE9).",
+        "Th\xEAm n\xFAt Khoe B\u1EA1n B\xE8 khi quay tr\xFAng skin Legend ho\u1EB7c Mythical; skin Mythical c\xF3 hi\u1EC7u \u1EE9ng glint \xE1nh x\u1EA1 c\u1EA7u v\u1ED3ng."
       ]
     },
     {
-      badge: "COSMETIC \xB7 0% PVP",
+      badge: "NHI\u1EC6M V\u1EE4 & TH\xC0NH T\u1EF0U",
       badgeColor: "sky",
-      title: "Cosmetic Thu\u1EA7n T\xFAy & 12 Hi\u1EC7u \u1EE8ng/Khung H\u1ED3 S\u01A1 Discord",
+      title: "Nhi\u1EC7m V\u1EE5 Th\xF4ng Minh (10 Ng\xE0y / 20 Tu\u1EA7n) & 4 Danh Hi\u1EC7u M\u1EDBi",
       items: [
-        "C\u1EEDa h\xE0ng Trang Tr\xED mua ho\xE0n to\xE0n b\u1EB1ng xu: khung & hi\u1EC7u \u1EE9ng h\u1ED3 s\u01A1, hi\u1EC7u \u1EE9ng chi\u1EBFn th\u1EAFng v\xE0 \u0111\u1ED5i model nh\xE2n v\u1EADt \u2014 cam k\u1EBFt kh\xF4ng \u1EA3nh h\u01B0\u1EDFng ch\u1EC9 s\u1ED1 PvP.",
-        "B\u1ED5 sung 12 m\u1EABu khung & hi\u1EC7u \u1EE9ng h\u1ED3 s\u01A1 \u0111\u1ED9ng l\u1EA5y c\u1EA3m h\u1EE9ng t\u1EEB Discord (Sakura, Cosmic, Tai M\xE8o Neon, Angel Halo, Devil Horns, Cyberpunk Glitch, Lightning, Aurora, Fire Aura, Dragon, Butterfly, Nitro Prism)."
+        "Th\xEAm 50 nhi\u1EC7m v\u1EE5 tu\u1EA7n m\u1EDBi (c\xE0y 3\u20134 ng\xE0y): th\u1EDDi gian ch\u01A1i (3 ti\u1EBFng), block s\xE1t th\u01B0\u01A1ng (100\u2013300), damage g\xE2y ra (30k\u201350k), \u0111\xE1nh Boss, kill Bot v\xE0 \u0111\u1EA5u Online.",
+        "Th\u01B0\u1EDFng Xu & V\xE9 Gacha tu\u1EA7n t\u0103ng x1.3; nhi\u1EC7m v\u1EE5 y\xEAu c\u1EA7u d\xF9ng t\u01B0\u1EDBng t\u1EF1 \u0111\u1ED9ng l\u1ECDc th\xF4ng minh theo nh\xE2n v\u1EADt b\u1EA1n \u0111\xE3 s\u1EDF h\u1EEFu.",
+        "C\xE2n b\u1EB1ng l\u1EA1i Th\xE0nh T\u1EF1u nh\u1EB9 nh\xE0ng h\u01A1n (kh\xF4ng hardcore) v\xE0 b\u1ED5 sung 4 danh hi\u1EC7u m\u1EDBi: C\u1EF1u Binh \u0110\u1EA5u Tr\u01B0\u1EDDng, K\u1EBB \u0110i B\xE3o, Ng\xF4i Sao May M\u1EAFn, Ch\u1EC9 Huy Raid."
       ]
     },
     {
-      badge: "SLOT PH\u1EE4 KI\u1EC6N",
+      badge: "C\xC2N B\u1EB0NG BOT & RAID",
       badgeColor: "emerald",
-      title: "M\u1EDF R\u1ED9ng Slot Ph\u1EE5 Ki\u1EC7n (T\u1ED1i \u0110a 4 Slot) & C\xE2n B\u1EB1ng M\u1EDBi",
+      title: "Buff Co-op Raid Boss, Bot M\u1EDBi & S\u1EF1 Ki\u1EC7n Ch\u1ED1ng C\xE0y Tr\u1EADn 21",
       items: [
-        "M\u1EB7c \u0111\u1ECBnh 2 slot ban \u0111\u1EA7u, n\xE2ng c\u1EA5p l\u1EA7n 1 (2\u21923) t\u1ED1n 1.000 xu v\xE0 l\u1EA7n 2 (3\u21924) t\u1ED1n 2.000 xu.",
-        "M\u1ED7i ph\u1EE5 ki\u1EC7n \u0111\u1EC1u c\xF3 m\u1EB7t m\u1EA1nh v\xE0 m\u1EB7t y\u1EBFu hi\u1EC3n th\u1ECB r\xF5 trong Shop v\xE0 c\u1EA5u h\xECnh tr\u1EADn \u0111\u1EA5u."
+        "Ch\u01A1i Co-op Raid Boss c\xF9ng b\u1EA1n b\xE8 \u0111\u01B0\u1EE3c buff +10% \u0111\u1EE7 c\u1EA3 7 ch\u1EC9 s\u1ED1 cho m\u1ED7i ng\u01B0\u1EDDi b\u1EA1n trong \u0111\u1ED9i.",
+        "Ch\u1EC9nh ch\u1EC9 s\u1ED1 Bot: Easy (-25% HP/DMG/Speed/Nh\u1EA3y, +25% CD) \u2022 Normal (+10% / -10% CD) \u2022 Hard (+15% / -15% CD) \u2022 Expert (+20% / -20% CD).",
+        "\xC9p Bot d\xF9ng 1 t\u01B0\u1EDBng li\xEAn t\u1EE5c 20 v\xE1n \u2192 tr\u1EADn 21 Bot s\u1EBD N\u1ED4I \u0110I\xCAN k\xE8m tho\u1EA1i \u0111\u1EB7c bi\u1EC7t (x2 HP, x2 DMG, gi\u1EA3m n\u1EEDa CD). Th\u1EAFng \u0111\u01B0\u1EE3c th\xEC t\u01B0\u1EDBng \u0111\xF3 b\u1ECB c\u1EA5m cho Bot trong 1 gi\u1EDD.",
+        "C\xE2n b\u1EB1ng T\xF9 v\xE0 khai cu\u1ED9c: ch\u1EC9 cho 40% N\u1ED9 kh\u1EDFi \u0111\u1EA7u \u1EDF Lv.10."
       ]
     },
     {
-      badge: "C\xC2N B\u1EB0NG SKIN",
+      badge: "RI\xCANG T\u01AF & QU\u1EA2N TR\u1ECA",
       badgeColor: "amber",
-      title: "C\xE2n B\u1EB1ng Buff Skin (Gi\u1EDBi H\u1EA1n Ch\xEAnh L\u1EC7ch 5%)",
+      title: "H\u1ED3 S\u01A1 Ch\u1EC9 B\u1EA1n B\xE8, Ch\u1EC9nh M\u1ED1c RP Rank & Ban/Unban",
       items: [
-        "Gi\u1EA3m m\u1EE9c buff c\u1EE7a to\xE0n b\u1ED9 skin v\xE0 gi\u1EDBi h\u1EA1n \u0111\u1ED9 ch\xEAnh l\u1EC7ch t\u1ED1i \u0111a gi\u1EEFa c\xE1c skin c\xF2n 5% (Common 1%, Rare 2%, Epic 3%, Legendary 4%, Mythical 5%)."
+        "Th\xEAm ch\u1EBF \u0111\u1ED9 ri\xEAng t\u01B0 3 m\u1EE9c cho h\u1ED3 s\u01A1: C\xF4ng khai / Ch\u1EC9 b\u1EA1n b\xE8 \u0111\u01B0\u1EE3c xem / Ri\xEAng t\u01B0.",
+        "Admin c\xF3 th\u1EC3 ch\u1EC9nh m\u1EE9c RP t\u1ED1i thi\u1EC3u cho t\u1EEBng h\u1EA1ng (VD: V\xE0ng = 1.000 RP) \u0111\u1ED3ng b\u1ED9 ngay to\xE0n server.",
+        "B\u1ED5 sung t\xEDnh n\u0103ng Ban / Unban t\xE0i kho\u1EA3n; ng\u01B0\u1EDDi ch\u01A1i b\u1ECB kh\xF3a s\u1EBD th\u1EA5y th\xF4ng b\xE1o l\xFD do r\xF5 r\xE0ng."
       ]
     }
   ],
@@ -4780,7 +5203,9 @@ function serializeGlobalPart() {
       directMessages: dbState.directMessages ?? {},
       whatsNew: dbState.whatsNew ?? DEFAULT_WHATS_NEW,
       customWhatsNewEnabled: Boolean(dbState.customWhatsNewEnabled),
-      adminUserId: dbState.adminUserId || null
+      adminUserId: dbState.adminUserId || null,
+      rankThresholds: dbState.rankThresholds ?? getRankThresholds(),
+      dailyShop: dbState.dailyShop ?? ensureDailyShopFresh(void 0)
     },
     null,
     2
@@ -5056,7 +5481,17 @@ function rebuildIndexes() {
       ) : [],
       coins: Number.isFinite(rawUser.coins) ? Math.max(0, Math.floor(rawUser.coins)) : 120,
       rankPoints: Number.isFinite(rawUser.rankPoints) ? Math.max(0, Math.floor(rawUser.rankPoints)) : RANK_BALANCE.INITIAL_POINTS,
-      profileHidden: Boolean(rawUser.profileHidden),
+      profileHidden: Boolean(rawUser.profileHidden || rawUser.profileVisibility === "private"),
+      profileVisibility: rawUser.profileVisibility === "public" || rawUser.profileVisibility === "friends" || rawUser.profileVisibility === "private" ? rawUser.profileVisibility : rawUser.profileHidden ? "private" : "public",
+      isBanned: Boolean(rawUser.isBanned),
+      banReason: typeof rawUser.banReason === "string" ? rawUser.banReason.slice(0, 200) : "",
+      bannedAt: Number.isFinite(rawUser.bannedAt) ? Number(rawUser.bannedAt) : void 0,
+      activeBoosts: {
+        luckUntil: Number.isFinite(rawUser.activeBoosts?.luckUntil) ? Math.max(0, Number(rawUser.activeBoosts?.luckUntil)) : 0,
+        coinUntil: Number.isFinite(rawUser.activeBoosts?.coinUntil) ? Math.max(0, Number(rawUser.activeBoosts?.coinUntil)) : 0,
+        damageUntil: Number.isFinite(rawUser.activeBoosts?.damageUntil) ? Math.max(0, Number(rawUser.activeBoosts?.damageUntil)) : 0,
+        regenUntil: Number.isFinite(rawUser.activeBoosts?.regenUntil) ? Math.max(0, Number(rawUser.activeBoosts?.regenUntil)) : 0
+      },
       equippedTitle,
       unlockedTitles,
       ownedSkins,
@@ -5118,7 +5553,12 @@ function rebuildIndexes() {
         week: sanitizePeriodBucket(rawUser.periodStats?.week),
         seasonKey: typeof rawUser.periodStats?.seasonKey === "string" ? rawUser.periodStats.seasonKey : getCurrentSeasonKey(now),
         season: sanitizePeriodBucket(rawUser.periodStats?.season)
-      }
+      },
+      pendingGachaBrags: Array.isArray(rawUser.pendingGachaBrags) ? rawUser.pendingGachaBrags.filter(
+        (b) => Boolean(
+          b && typeof b === "object" && typeof b.id === "string" && typeof b.fromUserId === "string" && typeof b.fromUsername === "string" && typeof b.skinId === "string" && typeof b.skinName === "string" && typeof b.charId === "string" && (b.rarity === "legendary" || b.rarity === "mythical") && Number.isFinite(Number(b.timestamp)) && now - Number(b.timestamp) <= 14 * 24 * 60 * 60 * 1e3
+        )
+      ).slice(-20) : []
     };
     ensureUserPeriodKeys(user, now);
     cleanUsers.push(user);
@@ -5248,7 +5688,9 @@ function rebuildIndexes() {
     directMessages: cleanDirectMessages,
     whatsNew: cleanWhatsNew,
     customWhatsNewEnabled: Boolean(dbState.customWhatsNewEnabled),
-    adminUserId: typeof dbState.adminUserId === "string" && dbState.adminUserId.trim() ? dbState.adminUserId.trim() : null
+    adminUserId: typeof dbState.adminUserId === "string" && dbState.adminUserId.trim() ? dbState.adminUserId.trim() : null,
+    rankThresholds: applyRankThresholds(dbState.rankThresholds ?? DEFAULT_RANK_THRESHOLDS),
+    dailyShop: ensureDailyShopFresh(dbState.dailyShop)
   };
 }
 function flushDbSync(forceBackup = false) {
@@ -5292,7 +5734,9 @@ function parseDbPayload(raw) {
     directMessages: parsed.directMessages && typeof parsed.directMessages === "object" ? parsed.directMessages : {},
     whatsNew: parsed.whatsNew && typeof parsed.whatsNew === "object" ? parsed.whatsNew : DEFAULT_WHATS_NEW,
     customWhatsNewEnabled: Boolean(parsed.customWhatsNewEnabled),
-    adminUserId: typeof parsed.adminUserId === "string" && parsed.adminUserId.trim() ? parsed.adminUserId.trim() : null
+    adminUserId: typeof parsed.adminUserId === "string" && parsed.adminUserId.trim() ? parsed.adminUserId.trim() : null,
+    rankThresholds: sanitizeRankThresholds(parsed.rankThresholds),
+    dailyShop: parsed.dailyShop && typeof parsed.dailyShop === "object" ? parsed.dailyShop : void 0
   };
 }
 function tryRecoverFromBackup() {
@@ -5369,7 +5813,9 @@ function loadFromSplitFiles() {
     directMessages: g.directMessages && typeof g.directMessages === "object" ? g.directMessages : {},
     whatsNew: g.whatsNew && typeof g.whatsNew === "object" ? g.whatsNew : DEFAULT_WHATS_NEW,
     customWhatsNewEnabled: Boolean(g.customWhatsNewEnabled),
-    adminUserId: typeof g.adminUserId === "string" && g.adminUserId.trim() ? g.adminUserId.trim() : null
+    adminUserId: typeof g.adminUserId === "string" && g.adminUserId.trim() ? g.adminUserId.trim() : null,
+    rankThresholds: sanitizeRankThresholds(g.rankThresholds),
+    dailyShop: g.dailyShop && typeof g.dailyShop === "object" ? g.dailyShop : void 0
   };
 }
 function loadDb() {
@@ -5429,6 +5875,7 @@ function loadDb() {
   } else if (typeof dbState.adminUserId === "string" && dbState.adminUserId.trim()) {
     writePermanentAdminId(dbState.adminUserId.trim());
   }
+  dbState.rankThresholds = applyRankThresholds(dbState.rankThresholds ?? DEFAULT_RANK_THRESHOLDS);
   rebuildIndexes();
   if (migratedLegacy) dirty = true;
   if (dirty) {
@@ -5592,6 +6039,10 @@ async function createUser(username, password) {
     coins: 120,
     rankPoints: RANK_BALANCE.INITIAL_POINTS,
     profileHidden: false,
+    profileVisibility: "public",
+    isBanned: false,
+    banReason: "",
+    activeBoosts: { luckUntil: 0, coinUntil: 0, damageUntil: 0, regenUntil: 0 },
     equippedTitle: "title_rookie",
     unlockedTitles: ["title_rookie"],
     ownedSkins: [],
@@ -5644,7 +6095,8 @@ async function createUser(username, password) {
       week: emptyPeriodBucket(),
       seasonKey: getCurrentSeasonKey(now),
       season: emptyPeriodBucket()
-    }
+    },
+    pendingGachaBrags: []
   };
   dbState.users.push(user);
   usersById.set(user.id, user);
@@ -5996,6 +6448,179 @@ function consumeMatchVerificationToken(token, userId) {
   issuedMatchTokens.delete(token);
   return true;
 }
+var DAILY_BOOST_DURATION_MS = 3 * 60 * 1e3;
+var DAILY_SHOP_PRICE = 1e3;
+var DAILY_SHOP_CATALOG = [
+  {
+    id: "boost_luck_10m",
+    name: "Boost May M\u1EAFn (+10%)",
+    description: "T\u0103ng +10% t\u1EF7 l\u1EC7 ra Rare/Legend/Mythical khi quay Gacha trong 3 ph\xFAt. Mua nhi\u1EC1u s\u1EBD c\u1ED9ng d\u1ED3n th\u1EDDi gian.",
+    price: DAILY_SHOP_PRICE,
+    durationMs: DAILY_BOOST_DURATION_MS,
+    bonusPct: 10
+  },
+  {
+    id: "boost_coin_10m",
+    name: "Boost Coin (+25%)",
+    description: "T\u0103ng +25% xu nh\u1EADn \u0111\u01B0\u1EE3c t\u1EEB m\u1ECDi ngu\u1ED3n tr\u1EADn \u0111\u1EA5u trong 3 ph\xFAt. Mua nhi\u1EC1u s\u1EBD c\u1ED9ng d\u1ED3n th\u1EDDi gian.",
+    price: DAILY_SHOP_PRICE,
+    durationMs: DAILY_BOOST_DURATION_MS,
+    bonusPct: 25
+  },
+  {
+    id: "boost_damage_3m",
+    name: "B\xECnh T\u0103ng Damage (+25%)",
+    description: "T\u0103ng +25% s\xE1t th\u01B0\u01A1ng g\xE2y ra trong tr\u1EADn \u0111\u1EA5u (Bot, Boss, Raid, Online) trong 3 ph\xFAt. Mua nhi\u1EC1u s\u1EBD c\u1ED9ng d\u1ED3n th\u1EDDi gian.",
+    price: DAILY_SHOP_PRICE,
+    durationMs: DAILY_BOOST_DURATION_MS,
+    bonusPct: 25
+  },
+  {
+    id: "boost_regen_3m",
+    name: "B\xECnh H\u1ED3i M\xE1u/s (+25%)",
+    description: "T\u0103ng +25% l\u01B0\u1EE3ng h\u1ED3i m\xE1u m\u1ED7i gi\xE2y trong tr\u1EADn \u0111\u1EA5u (Bot, Boss, Raid, Online) trong 3 ph\xFAt. Mua nhi\u1EC1u s\u1EBD c\u1ED9ng d\u1ED3n th\u1EDDi gian.",
+    price: DAILY_SHOP_PRICE,
+    durationMs: DAILY_BOOST_DURATION_MS,
+    bonusPct: 25
+  }
+];
+function randomDailyStock() {
+  return 5 + Math.floor(Math.random() * 6);
+}
+function ensureDailyShopFresh(existing) {
+  const today = getDailyPeriodKey();
+  const isSameDay = existing && existing.date === today && Array.isArray(existing.items);
+  if (isSameDay) {
+    const existingById = /* @__PURE__ */ new Map();
+    for (const item of existing.items) {
+      if (item && typeof item.id === "string") {
+        existingById.set(item.id, item);
+      }
+    }
+    const alreadySynced = existing.items.length === DAILY_SHOP_CATALOG.length && DAILY_SHOP_CATALOG.every((def) => {
+      const cur = existingById.get(def.id);
+      return cur && cur.price === def.price && cur.durationMs === def.durationMs && cur.name === def.name && cur.description === def.description && cur.bonusPct === def.bonusPct;
+    });
+    if (alreadySynced) {
+      return existing;
+    }
+    return {
+      date: today,
+      items: DAILY_SHOP_CATALOG.map((def) => {
+        const prev = existingById.get(def.id);
+        if (prev && Number.isFinite(prev.stock) && Number.isFinite(prev.initialStock)) {
+          return {
+            ...def,
+            stock: Math.max(0, Math.floor(prev.stock)),
+            initialStock: Math.max(1, Math.floor(prev.initialStock))
+          };
+        }
+        const stock = randomDailyStock();
+        return {
+          ...def,
+          stock,
+          initialStock: stock
+        };
+      })
+    };
+  }
+  return {
+    date: today,
+    items: DAILY_SHOP_CATALOG.map((def) => {
+      const stock = randomDailyStock();
+      return {
+        ...def,
+        stock,
+        initialStock: stock
+      };
+    })
+  };
+}
+function getDailyShopState() {
+  const fresh = ensureDailyShopFresh(dbState.dailyShop);
+  if (fresh !== dbState.dailyShop) {
+    dbState.dailyShop = fresh;
+    scheduleSave();
+  }
+  return {
+    date: fresh.date,
+    items: fresh.items.map((item) => ({ ...item }))
+  };
+}
+function restockDailyShop() {
+  const today = getDailyPeriodKey();
+  const next = {
+    date: today,
+    items: DAILY_SHOP_CATALOG.map((def) => {
+      const stock = 5 + Math.floor(Math.random() * 6);
+      return {
+        ...def,
+        stock,
+        initialStock: stock
+      };
+    })
+  };
+  dbState.dailyShop = next;
+  scheduleSave();
+  return {
+    date: next.date,
+    items: next.items.map((item) => ({ ...item }))
+  };
+}
+function buyDailyShopItem(user, itemId) {
+  const shop = ensureDailyShopFresh(dbState.dailyShop);
+  dbState.dailyShop = shop;
+  const item = shop.items.find((i) => i.id === itemId);
+  if (!item) {
+    return { ok: false, error: "S\u1EA3n ph\u1EA9m kh\xF4ng t\u1ED3n t\u1EA1i trong Shop ng\xE0y." };
+  }
+  if (item.stock <= 0) {
+    return { ok: false, error: `${item.name} \u0111\xE3 h\u1EBFt h\xE0ng h\xF4m nay!` };
+  }
+  if (user.coins < item.price) {
+    return {
+      ok: false,
+      error: `Kh\xF4ng \u0111\u1EE7 xu (c\u1EA7n ${item.price.toLocaleString()} xu, hi\u1EC7n c\xF3 ${user.coins.toLocaleString()} xu).`
+    };
+  }
+  user.coins -= item.price;
+  item.stock = Math.max(0, item.stock - 1);
+  const now = Date.now();
+  const prevBoosts = user.activeBoosts || {
+    luckUntil: 0,
+    coinUntil: 0,
+    damageUntil: 0,
+    regenUntil: 0
+  };
+  if (item.id === "boost_luck_10m") {
+    const base = Math.max(now, prevBoosts.luckUntil || 0);
+    user.activeBoosts = { ...prevBoosts, luckUntil: base + item.durationMs };
+  } else if (item.id === "boost_coin_10m") {
+    const base = Math.max(now, prevBoosts.coinUntil || 0);
+    user.activeBoosts = { ...prevBoosts, coinUntil: base + item.durationMs };
+  } else if (item.id === "boost_damage_3m") {
+    const base = Math.max(now, prevBoosts.damageUntil || 0);
+    user.activeBoosts = { ...prevBoosts, damageUntil: base + item.durationMs };
+  } else if (item.id === "boost_regen_3m") {
+    const base = Math.max(now, prevBoosts.regenUntil || 0);
+    user.activeBoosts = { ...prevBoosts, regenUntil: base + item.durationMs };
+  }
+  scheduleSave();
+  return {
+    ok: true,
+    shop: getDailyShopState(),
+    item: { ...item }
+  };
+}
+function getRankThresholdsState() {
+  return getRankThresholds();
+}
+function setRankThresholdsState(raw) {
+  const next = applyRankThresholds(raw);
+  dbState.rankThresholds = next;
+  scheduleSave();
+  return next;
+}
 function getFavoriteCharFromStats(charStats) {
   let best = null;
   for (const [charId, st] of Object.entries(charStats)) {
@@ -6011,14 +6636,19 @@ function getFavoriteCharFromStats(charStats) {
   }
   return best;
 }
-function toPublicPlayerProfile(user, isSelf = false) {
+function toPublicPlayerProfile(user, isSelf = false, isFriend = false) {
   const total = user.wins + user.losses;
   const winrate = total > 0 ? Math.round(user.wins / total * 100) : 0;
-  if (user.profileHidden && !isSelf) {
+  const visibility = user.profileVisibility === "public" || user.profileVisibility === "friends" || user.profileVisibility === "private" ? user.profileVisibility : user.profileHidden ? "private" : "public";
+  const isBlockedPrivate = visibility === "private" && !isSelf;
+  const isBlockedFriends = visibility === "friends" && !isSelf && !isFriend;
+  if (isBlockedPrivate || isBlockedFriends) {
     return {
       userId: user.id,
       username: user.username,
       profileHidden: true,
+      profileVisibility: visibility,
+      friendsOnlyBlocked: isBlockedFriends,
       rankPoints: user.rankPoints,
       equippedTitle: user.equippedTitle,
       wins: 0,
@@ -6050,7 +6680,8 @@ function toPublicPlayerProfile(user, isSelf = false) {
   return {
     userId: user.id,
     username: user.username,
-    profileHidden: user.profileHidden,
+    profileHidden: visibility !== "public",
+    profileVisibility: visibility,
     rankPoints: user.rankPoints,
     equippedTitle: user.equippedTitle,
     wins: user.wins,
@@ -6313,10 +6944,8 @@ function collectRewards(ids, existingUnlocked) {
     if (!def) continue;
     existingUnlocked.add(id);
     newlyUnlocked.push(id);
-    if (!def.exclusiveReward) {
-      coinsReward += Math.max(0, def.reward || 0);
-      ticketsReward += Math.max(0, Math.min(8, def.ticketReward || 0));
-    }
+    coinsReward += Math.max(0, def.reward || 0);
+    ticketsReward += Math.max(0, Math.min(8, def.ticketReward || 0));
     if (def.titleRewardId && !titleRewards.includes(def.titleRewardId)) {
       titleRewards.push(def.titleRewardId);
     }
@@ -6338,15 +6967,15 @@ function evaluateCollectionAchievements(ownedSkins, ownedCosmetics, currentUnloc
   );
   const qualified = [];
   if (ownedLegendCount >= 1) qualified.push("ach_gacha_first_legend");
-  if (ownedLegendCount >= 5) qualified.push("ach_gacha_legend_5");
+  if (ownedLegendCount >= 3) qualified.push("ach_gacha_legend_5");
   if (ownedMythicalCount >= 1) qualified.push("ach_gacha_first_mythical");
-  if (ownedMythicalCount >= 5) qualified.push("ach_gacha_mythical_5");
-  if (MYTHICAL_SKIN_IDS.length > 0 && ownedMythicalCount >= MYTHICAL_SKIN_IDS.length) {
+  if (ownedMythicalCount >= 2) qualified.push("ach_gacha_mythical_5");
+  if (ownedMythicalCount >= 3) {
     qualified.push("ach_all_mythical_skins");
   }
-  if (ownedShopCosmeticsCount >= 5) qualified.push("ach_cosmetic_5");
-  if (ownedShopCosmeticsCount >= 15) qualified.push("ach_cosmetic_15");
-  if (SHOP_COSMETIC_IDS.length > 0 && ownedShopCosmeticsCount >= Math.min(30, SHOP_COSMETIC_IDS.length)) {
+  if (ownedShopCosmeticsCount >= 3) qualified.push("ach_cosmetic_5");
+  if (ownedShopCosmeticsCount >= 8) qualified.push("ach_cosmetic_15");
+  if (ownedShopCosmeticsCount >= Math.min(15, Math.max(1, SHOP_COSMETIC_IDS.length))) {
     qualified.push("ach_all_30_cosmetics");
   }
   return collectRewards(qualified, unlockedSet);
@@ -6362,12 +6991,21 @@ function evaluateOnlineAchievements(stats, currentUnlocked) {
   );
   const qualified = [];
   if (onlineMatches >= 1) qualified.push("ach_online_first_match");
-  if (onlineMatches >= 10) qualified.push("ach_online_matches_10");
+  if (onlineMatches >= 5) qualified.push("ach_online_matches_10");
   if (onlineWins >= 1) qualified.push("ach_online_win_1");
-  if (onlineWins >= 5) qualified.push("ach_online_win_5");
-  if (onlineWins >= 15) qualified.push("ach_online_win_15");
-  if (onlineWins >= 30) qualified.push("ach_online_win_30");
-  if (onlineBestStreak >= 3) qualified.push("ach_online_streak_3");
+  if (onlineWins >= 3) qualified.push("ach_online_win_5");
+  if (onlineWins >= 8) qualified.push("ach_online_win_15");
+  if (onlineWins >= 15) qualified.push("ach_online_win_30");
+  if (onlineBestStreak >= 2) qualified.push("ach_online_streak_3");
+  return collectRewards(qualified, unlockedSet);
+}
+function evaluateAllCharsMaxLevelAchievement(allCharacterIds, characterLevels, maxLevel, currentUnlocked) {
+  const unlockedSet = new Set(Array.isArray(currentUnlocked) ? currentUnlocked : []);
+  const levels = characterLevels || {};
+  const qualified = [];
+  if (allCharacterIds.length > 0 && allCharacterIds.every((id) => Math.floor(Number(levels[id] || 1)) >= maxLevel)) {
+    qualified.push("ach_all_chars_max_lv");
+  }
   return collectRewards(qualified, unlockedSet);
 }
 
@@ -7725,9 +8363,19 @@ function createDefaultConfig(now = Date.now()) {
   };
 }
 var state = null;
+function overlayLiveThresholds(rewards, thresholds = getRankThresholds()) {
+  return rewards.map((tier) => {
+    const key = tier.rankId;
+    const liveMin = thresholds[key];
+    return {
+      ...tier,
+      minPoints: Number.isFinite(liveMin) ? liveMin : tier.minPoints
+    };
+  }).sort((a, b) => a.minPoints - b.minPoints);
+}
 function sanitizeRewards(raw) {
   if (!Array.isArray(raw) || raw.length === 0) {
-    return DEFAULT_SEASON_REWARDS.map((r) => ({ ...r }));
+    return overlayLiveThresholds(DEFAULT_SEASON_REWARDS);
   }
   const byId = /* @__PURE__ */ new Map();
   for (const def of DEFAULT_SEASON_REWARDS) {
@@ -7745,10 +8393,10 @@ function sanitizeRewards(raw) {
       Math.min(500, Math.floor(Number(obj.skinTickets ?? existing.skinTickets) || 0))
     );
     if (Number.isFinite(Number(obj.minPoints))) {
-      existing.minPoints = Math.max(0, Math.min(2e4, Math.floor(Number(obj.minPoints))));
+      existing.minPoints = Math.max(0, Math.min(5e4, Math.floor(Number(obj.minPoints))));
     }
   }
-  return Array.from(byId.values()).sort((a, b) => a.minPoints - b.minPoints);
+  return overlayLiveThresholds(Array.from(byId.values()));
 }
 function ensureLoaded() {
   if (state) return state;
@@ -7805,9 +8453,15 @@ function getSeasonState() {
   const s = ensureLoaded();
   return {
     ...s.config,
-    rewards: s.config.rewards.map((r) => ({ ...r })),
+    rewards: overlayLiveThresholds(s.config.rewards),
     history: s.history.map((h) => ({ ...h, topPlayers: h.topPlayers.map((p) => ({ ...p })) }))
   };
+}
+function syncSeasonRewardThresholds(thresholds) {
+  const s = ensureLoaded();
+  s.config.rewards = overlayLiveThresholds(s.config.rewards, thresholds);
+  saveSeasonState();
+  return getSeasonState();
 }
 function updateSeasonConfig(patch) {
   const s = ensureLoaded();
@@ -7861,10 +8515,11 @@ function executeSeasonReset(users, opts) {
   const rankedUsers = [...users].sort((a, b) => (b.rankPoints || 0) - (a.rankPoints || 0));
   const topPlayers = [];
   let rewardedCount = 0;
+  const liveRewards = overlayLiveThresholds(prev.rewards);
   for (let i = 0; i < rankedUsers.length; i++) {
     const u = rankedUsers[i];
     const oldRp = Math.max(0, Math.floor(Number(u.rankPoints) || 0));
-    const tier = resolveRewardTierForPoints(oldRp, prev.rewards);
+    const tier = resolveRewardTierForPoints(oldRp, liveRewards);
     const podiumBonusCoins = i === 0 ? 1500 : i === 1 ? 900 : i === 2 ? 500 : 0;
     const podiumBonusTickets = i === 0 ? 5 : i === 1 ? 3 : i === 2 ? 1 : 0;
     const coinsAwarded = tier.coins + podiumBonusCoins;
@@ -8035,6 +8690,13 @@ function toCloudProfileSyncData(user) {
     coins: user.coins,
     rankPoints: user.rankPoints,
     profileHidden: user.profileHidden,
+    profileVisibility: user.profileVisibility === "public" || user.profileVisibility === "friends" || user.profileVisibility === "private" ? user.profileVisibility : user.profileHidden ? "private" : "public",
+    activeBoosts: {
+      luckUntil: Number.isFinite(user.activeBoosts?.luckUntil) ? Number(user.activeBoosts?.luckUntil) : 0,
+      coinUntil: Number.isFinite(user.activeBoosts?.coinUntil) ? Number(user.activeBoosts?.coinUntil) : 0,
+      damageUntil: Number.isFinite(user.activeBoosts?.damageUntil) ? Number(user.activeBoosts?.damageUntil) : 0,
+      regenUntil: Number.isFinite(user.activeBoosts?.regenUntil) ? Number(user.activeBoosts?.regenUntil) : 0
+    },
     equippedTitle: user.equippedTitle,
     unlockedTitles: [...user.unlockedTitles],
     ownedSkins: [...user.ownedSkins],
@@ -8130,7 +8792,15 @@ function applyCollectionAchievementsToUser(user) {
     user.ownedCosmetics,
     user.unlockedAchievements
   );
-  return applyServerAchievementEval(user, evalRes).changed;
+  const changed1 = applyServerAchievementEval(user, evalRes).changed;
+  const maxLvEval = evaluateAllCharsMaxLevelAchievement(
+    CHARACTERS.map((c) => c.id),
+    user.characterLevels,
+    MAX_CHARACTER_LEVEL,
+    user.unlockedAchievements
+  );
+  const changed2 = applyServerAchievementEval(user, maxLvEval).changed;
+  return changed1 || changed2;
 }
 function recordServerValidatedMatchResult(user, input) {
   const now = Date.now();
@@ -8222,7 +8892,7 @@ function recordServerValidatedMatchResult(user, input) {
   if (user.wins >= 1 && !user.unlockedTitles.includes("title_rookie")) {
     user.unlockedTitles.push("title_rookie");
   }
-  if (user.rankPoints >= 2600 && !user.unlockedTitles.includes("title_legend")) {
+  if (user.rankPoints >= getRankThresholdsState().huyen_thoai && !user.unlockedTitles.includes("title_legend")) {
     user.unlockedTitles.push("title_legend");
     newlyUnlockedTitles.push("title_legend");
   }
@@ -8245,6 +8915,39 @@ function recordServerValidatedMatchResult(user, input) {
     const applied = applyServerAchievementEval(user, onlineEval);
     newlyUnlockedAch.push(...applied.newlyUnlockedAch);
     newlyUnlockedTitles.push(...applied.newlyUnlockedTitles);
+    user.missions = applyMatchToMissions(
+      syncMissionPeriods(user.missions),
+      {
+        winner: input.won ? "p1" : "p2",
+        p1CharId: input.charId,
+        p2CharId: input.oppCharId,
+        p1Rounds: input.won ? 1 : 0,
+        p2Rounds: input.won ? 0 : 1,
+        mode,
+        onlineVariant: input.isRaid ? "raid_boss" : "standard",
+        botDifficulty: input.botDifficulty || "normal",
+        durationSeconds: safeDuration,
+        p1Stats: {
+          damageDealt: Math.max(0, Math.min(5e5, Number(input.damageDealt || 0))),
+          maxCombo: safeCombo,
+          critsLanded: 0,
+          kills: input.won ? 1 : 0,
+          skillsUsed: 0,
+          blocksLanded: Math.max(0, Math.min(5e3, Number(input.blocksLanded || 0)))
+        },
+        p2Stats: {
+          damageDealt: 0,
+          maxCombo: 0,
+          critsLanded: 0,
+          kills: 0,
+          skillsUsed: 0
+        },
+        coinsEarned: 0,
+        coinBreakdown: [],
+        unlockedAchievements: []
+      },
+      user.unlockedCharacters
+    );
   }
   const matchRecordId = typeof input.matchId === "string" && input.matchId.trim().length > 0 ? input.matchId.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 32) : crypto2.randomUUID().slice(0, 10);
   user.recentMatches.unshift({
@@ -8263,7 +8966,9 @@ function recordServerValidatedMatchResult(user, input) {
   }
   if (typeof input.coinsAwarded === "number" && input.coinsAwarded > 0) {
     const maxAwardCap = mode === "boss" || input.isRaid ? 4e3 : 2500;
-    const awarded = Math.min(maxAwardCap, Math.floor(input.coinsAwarded));
+    const coinBoostActive = Number(user.activeBoosts?.coinUntil || 0) > Date.now();
+    const boostedBase = coinBoostActive ? Math.round(input.coinsAwarded * 1.25) : Math.floor(input.coinsAwarded);
+    const awarded = Math.min(maxAwardCap, boostedBase);
     user.coins = Math.min(9999999, user.coins + awarded);
     user.stats.totalCoinsEarned = Math.min(99999999, (user.stats.totalCoinsEarned || 0) + awarded);
   }
@@ -8398,6 +9103,14 @@ function setupSocial(io, deps) {
     });
     socket.emit("social:state", buildSocialState(user));
     socket.emit("dm:summary", getDirectMessageSummary(user.id));
+    if (Array.isArray(user.pendingGachaBrags) && user.pendingGachaBrags.length > 0) {
+      const queued = [...user.pendingGachaBrags];
+      user.pendingGachaBrags = [];
+      scheduleSave();
+      for (const brag of queued) {
+        socket.emit("social:gacha_brag", brag);
+      }
+    }
     if (wasOffline) {
       notifyFriendsOfUser(user.id);
     }
@@ -8450,7 +9163,9 @@ function setupSocial(io, deps) {
       unlockedAccessoriesCount: u.unlockedAccessories.length,
       ownedSkinsCount: u.ownedSkins.length,
       ownedCosmeticsCount: sanitizeOwnedCosmetics(u.ownedCosmetics).length,
-      unlockedTitlesCount: (u.unlockedTitles || []).length
+      unlockedTitlesCount: (u.unlockedTitles || []).length,
+      isBanned: Boolean(u.isBanned),
+      banReason: u.banReason || ""
     }));
   };
   const buildAdminSnapshotPayload = () => ({
@@ -8463,7 +9178,9 @@ function setupSocial(io, deps) {
     rooms: deps.getAllRooms ? deps.getAllRooms() : [],
     auditLogs: adminAuditLogs.slice(0, 40),
     season: getSeasonState(),
-    adminUserId: getAdminUserId()
+    adminUserId: getAdminUserId(),
+    rankThresholds: getRankThresholdsState(),
+    dailyShop: getDailyShopState()
   });
   const emitAdminStateToAdmins = () => {
     if (adminSockets.size === 0) return;
@@ -8492,12 +9209,21 @@ function setupSocial(io, deps) {
     socket.emit("events:state", getEventsState());
     socket.emit("whatsnew:state", getWhatsNewState());
     socket.emit("season:state", getSeasonState());
+    socket.emit("ranks:thresholds", getRankThresholdsState());
+    socket.emit("daily_shop:state", getDailyShopState());
     broadcastPresenceDebounced();
     const handshakeToken = socket.handshake.auth && typeof socket.handshake.auth.token === "string" ? socket.handshake.auth.token.trim() : "";
     if (handshakeToken) {
       const matched = findSessionByToken(handshakeToken);
       if (matched) {
-        bindSocketUser(socket, matched.user, handshakeToken);
+        if (matched.user.isBanned) {
+          deleteSessionByToken(handshakeToken);
+          const banMsg = matched.user.banReason ? `T\xE0i kho\u1EA3n c\u1EE7a b\u1EA1n \u0111\xE3 b\u1ECB kh\xF3a (BAN). L\xFD do: ${matched.user.banReason}` : "T\xE0i kho\u1EA3n c\u1EE7a b\u1EA1n \u0111\xE3 b\u1ECB kh\xF3a (BAN) b\u1EDFi Qu\u1EA3n tr\u1ECB vi\xEAn.";
+          socket.emit("auth:banned", { reason: matched.user.banReason || "", message: banMsg });
+          socket.emit("auth:state", { user: null, invalidToken: true, banned: true, banMessage: banMsg });
+        } else {
+          bindSocketUser(socket, matched.user, handshakeToken);
+        }
       } else {
         socket.emit("auth:state", { user: null, invalidToken: true });
       }
@@ -8624,6 +9350,12 @@ function setupSocial(io, deps) {
       const valid = await verifyPassword(password, user.passwordHash);
       if (!valid) {
         registerFail();
+        return;
+      }
+      if (user.isBanned) {
+        const banMsg = user.banReason ? `T\xE0i kho\u1EA3n c\u1EE7a b\u1EA1n \u0111\xE3 b\u1ECB kh\xF3a (BAN). L\xFD do: ${user.banReason}` : "T\xE0i kho\u1EA3n c\u1EE7a b\u1EA1n \u0111\xE3 b\u1ECB kh\xF3a (BAN) b\u1EDFi Qu\u1EA3n tr\u1ECB vi\xEAn.";
+        socket.emit("auth:banned", { reason: user.banReason || "", message: banMsg });
+        ack?.({ ok: false, error: banMsg });
         return;
       }
       authLockoutGuard.clear(userKey);
@@ -9560,6 +10292,40 @@ function setupSocial(io, deps) {
           emitNoticeToUser(target.id, "success", "Admin \u0111\xE3 m\u1EDF kh\xF3a to\xE0n b\u1ED9 nh\xE2n v\u1EADt cho t\xE0i kho\u1EA3n c\u1EE7a b\u1EA1n!");
           break;
         }
+        case "max_all_chars": {
+          target.unlockedCharacters = CHARACTERS.map((c) => c.id);
+          for (const c of CHARACTERS) {
+            target.characterLevels[c.id] = MAX_CHARACTER_LEVEL;
+          }
+          applyCollectionAchievementsToUser(target);
+          detail = `M\u1EDF & MAX Lv.${MAX_CHARACTER_LEVEL} to\xE0n b\u1ED9 ${CHARACTERS.length} nh\xE2n v\u1EADt`;
+          emitNoticeToUser(target.id, "success", `Admin \u0111\xE3 n\xE2ng MAX Lv.${MAX_CHARACTER_LEVEL} to\xE0n b\u1ED9 nh\xE2n v\u1EADt cho b\u1EA1n!`);
+          break;
+        }
+        case "max_all_accessories": {
+          target.unlockedAccessories = ACCESSORIES.map((a) => a.id);
+          target.accessorySlots = 4;
+          for (const a of ACCESSORIES) {
+            target.accessoryLevels[a.id] = MAX_ACCESSORY_LEVEL;
+          }
+          detail = `M\u1EDF & MAX Lv.${MAX_ACCESSORY_LEVEL} to\xE0n b\u1ED9 ph\u1EE5 ki\u1EC7n (4 \xF4)`;
+          emitNoticeToUser(target.id, "success", `Admin \u0111\xE3 n\xE2ng MAX Lv.${MAX_ACCESSORY_LEVEL} to\xE0n b\u1ED9 ph\u1EE5 ki\u1EC7n cho b\u1EA1n!`);
+          break;
+        }
+        case "grant_boosts_1h": {
+          const baseNow = Date.now();
+          const addMs = 60 * 60 * 1e3;
+          const prev = target.activeBoosts;
+          target.activeBoosts = {
+            luckUntil: Math.max(baseNow, Number(prev?.luckUntil || 0)) + addMs,
+            coinUntil: Math.max(baseNow, Number(prev?.coinUntil || 0)) + addMs,
+            damageUntil: Math.max(baseNow, Number(prev?.damageUntil || 0)) + addMs,
+            regenUntil: Math.max(baseNow, Number(prev?.regenUntil || 0)) + addMs
+          };
+          detail = "T\u1EB7ng +1 gi\u1EDD to\xE0n b\u1ED9 4 Boost (Xu, May m\u1EAFn, S\xE1t th\u01B0\u01A1ng, H\u1ED3i m\xE1u)";
+          emitNoticeToUser(target.id, "success", "Admin v\u1EEBa t\u1EB7ng b\u1EA1n +1 gi\u1EDD to\xE0n b\u1ED9 4 Boost!");
+          break;
+        }
         case "unlock_all_accessories": {
           target.unlockedAccessories = ACCESSORIES.map((a) => a.id);
           target.accessorySlots = 4;
@@ -9612,6 +10378,33 @@ function setupSocial(io, deps) {
           detail = "Reset to\xE0n b\u1ED9 ch\u1EC9 s\u1ED1 tr\u1EADn \u0111\u1EA5u";
           break;
         }
+        case "ban_user": {
+          const reason = typeof p.reason === "string" && p.reason.trim() ? p.reason.trim().slice(0, 180) : "Vi ph\u1EA1m quy \u0111\u1ECBnh c\u1ED9ng \u0111\u1ED3ng.";
+          target.isBanned = true;
+          target.banReason = reason;
+          target.bannedAt = Date.now();
+          detail = `BAN t\xE0i kho\u1EA3n (${reason})`;
+          const banMsg = `T\xE0i kho\u1EA3n c\u1EE7a b\u1EA1n \u0111\xE3 b\u1ECB kh\xF3a (BAN). L\xFD do: ${reason}`;
+          const activeSids = userSockets.get(target.id);
+          if (activeSids) {
+            for (const sid of Array.from(activeSids)) {
+              const targetSock = io.sockets.sockets.get(sid);
+              const rawTok = socketToRawToken.get(sid);
+              if (rawTok) deleteSessionByToken(rawTok);
+              io.to(sid).emit("auth:banned", { reason, message: banMsg });
+              io.to(sid).emit("auth:state", { user: null, invalidToken: true, banned: true, banMessage: banMsg });
+              if (targetSock) unbindSocketUser(targetSock);
+            }
+          }
+          break;
+        }
+        case "unban_user": {
+          target.isBanned = false;
+          target.banReason = "";
+          target.bannedAt = void 0;
+          detail = "G\u1EE1 BAN t\xE0i kho\u1EA3n";
+          break;
+        }
         default:
           ack?.({ ok: false, error: "Thao t\xE1c kh\xF4ng h\u1EE3p l\u1EC7." });
           return;
@@ -9624,6 +10417,58 @@ function setupSocial(io, deps) {
         ok: true,
         message: `\u0110\xE3 c\u1EADp nh\u1EADt ${target.username}: ${detail}`,
         ...buildAdminSnapshotPayload()
+      });
+    });
+    socket.on("admin:update_rank_thresholds", (payload, ack) => {
+      if (!adminSockets.has(socket.id)) {
+        ack?.({ ok: false, error: "Ch\u01B0a x\xE1c th\u1EF1c quy\u1EC1n Admin." });
+        return;
+      }
+      const p = payload && typeof payload === "object" ? payload : {};
+      const rawThresholds = p.thresholds && typeof p.thresholds === "object" ? p.thresholds : p;
+      const next = setRankThresholdsState(rawThresholds);
+      const updatedSeason = syncSeasonRewardThresholds(next);
+      io.emit("ranks:thresholds", next);
+      io.emit("season:state", updatedSeason);
+      pushAdminAudit("update_rank_thresholds", "H\u1EC7 th\u1ED1ng", `B\u1EA1c=${next.bac}, V\xE0ng=${next.vang}, B\u1EA1ch Kim=${next.bach_kim}, Kim C\u01B0\u01A1ng=${next.kim_cuong}, Huy\u1EC1n Tho\u1EA1i=${next.huyen_thoai}`);
+      emitAdminStateToAdmins();
+      ack?.({
+        ok: true,
+        message: "\u0110\xE3 c\u1EADp nh\u1EADt m\u1ED1c RP cho c\xE1c b\u1EADc Rank!",
+        ...buildAdminSnapshotPayload(),
+        rankThresholds: next,
+        season: updatedSeason
+      });
+    });
+    socket.on("daily_shop:get", (_payload, ack) => {
+      const shop = getDailyShopState();
+      ack?.({ ok: true, dailyShop: shop });
+      socket.emit("daily_shop:state", shop);
+    });
+    socket.on("daily_shop:buy", (payload, ack) => {
+      const me = getAuthedUser(socket);
+      if (!me) {
+        ack?.({ ok: false, error: "Vui l\xF2ng \u0111\u0103ng nh\u1EADp \u0111\u1EC3 mua v\u1EADt ph\u1EA9m t\u1EA1i Shop Ng\xE0y!" });
+        return;
+      }
+      if (!checkSlidingLimit(`dshop_buy:${me.id}`, 15, 6e4)) {
+        ack?.({ ok: false, error: "Thao t\xE1c mua qu\xE1 nhanh, vui l\xF2ng \u0111\u1EE3i." });
+        return;
+      }
+      const p = payload && typeof payload === "object" ? payload : {};
+      const itemId = p.itemId;
+      const result = buyDailyShopItem(me, itemId);
+      if (!result.ok) {
+        ack?.({ ok: false, error: result.error, dailyShop: getDailyShopState() });
+        return;
+      }
+      io.emit("daily_shop:state", result.shop);
+      emitCloudProfileToUser(me.id);
+      ack?.({
+        ok: true,
+        message: `\u0110\xE3 mua ${result.item.name}! C\xF2n l\u1EA1i ${result.item.stock} s\u1EA3n ph\u1EA9m.`,
+        dailyShop: result.shop,
+        cloudProfile: toCloudProfileSyncData(me)
       });
     });
     socket.on("admin:mass_reward", (payload, ack) => {
@@ -9678,6 +10523,73 @@ function setupSocial(io, deps) {
         ...buildAdminSnapshotPayload()
       });
     });
+    socket.on("admin:restock_daily_shop", (_payload, ack) => {
+      if (!adminSockets.has(socket.id)) {
+        ack?.({ ok: false, error: "Ch\u01B0a x\xE1c th\u1EF1c quy\u1EC1n Admin." });
+        return;
+      }
+      restockDailyShop();
+      const refreshed = getDailyShopState();
+      io.emit("daily_shop:state", refreshed);
+      pushAdminAudit("restock_daily_shop", "Shop Ng\xE0y", "L\xE0m m\u1EDBi t\u1ED3n kho 5\u201310 to\xE0n server");
+      emitAdminStateToAdmins();
+      ack?.({
+        ok: true,
+        message: "\u0110\xE3 restock t\u1ED3n kho Shop Ng\xE0y (5\u201310 m\u1ED7i m\xF3n) to\xE0n server!",
+        ...buildAdminSnapshotPayload()
+      });
+    });
+    socket.on("admin:reset_all_boss_daily", (_payload, ack) => {
+      if (!adminSockets.has(socket.id)) {
+        ack?.({ ok: false, error: "Ch\u01B0a x\xE1c th\u1EF1c quy\u1EC1n Admin." });
+        return;
+      }
+      const allUsers = getAllUsers();
+      const todayKey = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+      for (const u of allUsers) {
+        u.bossDaily = { date: todayKey, count: 0 };
+        if ((userSockets.get(u.id)?.size ?? 0) > 0) {
+          emitCloudProfileToUser(u.id);
+        }
+      }
+      scheduleSave();
+      io.emit("server:alert", {
+        id: crypto2.randomUUID().slice(0, 8),
+        message: "\u{1F525} Admin \u0111\xE3 l\xE0m m\u1EDBi to\xE0n b\u1ED9 l\u01B0\u1EE3t \u0111\xE1nh Boss h\xF4m nay cho t\u1EA5t c\u1EA3 ng\u01B0\u1EDDi ch\u01A1i!",
+        senderName: "Qu\u1EA3n tr\u1ECB vi\xEAn",
+        durationMs: 4200,
+        timestamp: Date.now()
+      });
+      pushAdminAudit("reset_all_boss_daily", "To\xE0n server", `Reset ${allUsers.length} t\xE0i kho\u1EA3n`);
+      emitAdminStateToAdmins();
+      ack?.({
+        ok: true,
+        message: `\u0110\xE3 reset l\u01B0\u1EE3t Boss h\xF4m nay cho ${allUsers.length} t\xE0i kho\u1EA3n!`,
+        ...buildAdminSnapshotPayload()
+      });
+    });
+    socket.on("admin:close_all_rooms", (_payload, ack) => {
+      if (!adminSockets.has(socket.id)) {
+        ack?.({ ok: false, error: "Ch\u01B0a x\xE1c th\u1EF1c quy\u1EC1n Admin." });
+        return;
+      }
+      const allRooms = deps.getAllRooms ? deps.getAllRooms() : [];
+      let closed = 0;
+      if (deps.closeRoom) {
+        for (const r of allRooms) {
+          if (deps.closeRoom(r.code, "Qu\u1EA3n tr\u1ECB vi\xEAn \u0111ang b\u1EA3o tr\xEC v\xE0 \u0111\xF3ng t\u1EA5t c\u1EA3 ph\xF2ng \u0111\u1EA5u.")) {
+            closed += 1;
+          }
+        }
+      }
+      pushAdminAudit("close_all_rooms", "To\xE0n server", `\u0110\xE3 \u0111\xF3ng ${closed} ph\xF2ng`);
+      emitAdminStateToAdmins();
+      ack?.({
+        ok: true,
+        message: closed > 0 ? `\u0110\xE3 \u0111\xF3ng to\xE0n b\u1ED9 ${closed} ph\xF2ng \u0111ang m\u1EDF!` : "Kh\xF4ng c\xF3 ph\xF2ng n\xE0o \u0111ang m\u1EDF.",
+        ...buildAdminSnapshotPayload()
+      });
+    });
     socket.on("profile:sync_pull", (_payload, ack) => {
       const me = getAuthedUser(socket);
       if (!me) {
@@ -9729,6 +10641,7 @@ function setupSocial(io, deps) {
           }
         }
         me.characterLevels = nextCharLvls;
+        applyCollectionAchievementsToUser(me);
       }
       if (Array.isArray(p.unlockedAccessories)) {
         me.unlockedAccessories = Array.from(
@@ -9831,7 +10744,26 @@ function setupSocial(io, deps) {
         me.showcaseSkins = sanitizeShowcaseSkins(p.showcaseSkins, me.ownedSkins);
       }
       if (p.missions && typeof p.missions === "object") {
-        me.missions = syncMissionPeriods(p.missions);
+        const serverM = syncMissionPeriods(me.missions);
+        const clientM = syncMissionPeriods(p.missions);
+        const mergeProgress = (a, b) => {
+          const out = { ...a };
+          for (const [k, v] of Object.entries(b || {})) {
+            const num = Number(v);
+            if (Number.isFinite(num)) {
+              out[k] = Math.max(out[k] || 0, Math.max(0, Math.floor(num)));
+            }
+          }
+          return out;
+        };
+        me.missions = {
+          dailyPeriodKey: serverM.dailyPeriodKey,
+          weeklyPeriodKey: serverM.weeklyPeriodKey,
+          dailyProgress: clientM.dailyPeriodKey === serverM.dailyPeriodKey ? mergeProgress(serverM.dailyProgress, clientM.dailyProgress) : serverM.dailyProgress,
+          dailyClaimed: clientM.dailyPeriodKey === serverM.dailyPeriodKey ? Array.from(/* @__PURE__ */ new Set([...serverM.dailyClaimed, ...clientM.dailyClaimed])) : serverM.dailyClaimed,
+          weeklyProgress: clientM.weeklyPeriodKey === serverM.weeklyPeriodKey ? mergeProgress(serverM.weeklyProgress, clientM.weeklyProgress) : serverM.weeklyProgress,
+          weeklyClaimed: clientM.weeklyPeriodKey === serverM.weeklyPeriodKey ? Array.from(/* @__PURE__ */ new Set([...serverM.weeklyClaimed, ...clientM.weeklyClaimed])) : serverM.weeklyClaimed
+        };
       }
       if (Array.isArray(p.redeemedCodes)) {
         me.redeemedCodes = Array.from(
@@ -9925,7 +10857,8 @@ function setupSocial(io, deps) {
         return;
       }
       const me = getAuthedUser(socket);
-      ack?.({ ok: true, publicProfile: toPublicPlayerProfile(target, me?.id === target.id) });
+      const isFriend = Boolean(me && target.friends.includes(me.id));
+      ack?.({ ok: true, publicProfile: toPublicPlayerProfile(target, me?.id === target.id, isFriend) });
     });
     socket.on("profile:update_settings", (payload, ack) => {
       const me = getAuthedUser(socket);
@@ -9938,8 +10871,12 @@ function setupSocial(io, deps) {
         return;
       }
       const p = payload && typeof payload === "object" ? payload : {};
-      if (typeof p.profileHidden === "boolean") {
+      if (p.profileVisibility === "public" || p.profileVisibility === "friends" || p.profileVisibility === "private") {
+        me.profileVisibility = p.profileVisibility;
+        me.profileHidden = p.profileVisibility !== "public";
+      } else if (typeof p.profileHidden === "boolean") {
         me.profileHidden = p.profileHidden;
+        me.profileVisibility = p.profileHidden ? "private" : "public";
       }
       if (typeof p.equippedTitle === "string") {
         const nextTitle = p.equippedTitle.trim();
@@ -9980,7 +10917,7 @@ function setupSocial(io, deps) {
       }
       const p = payload && typeof payload === "object" ? payload : {};
       const amountRaw = Number(p.tickets ?? 1);
-      const tickets = Number.isFinite(amountRaw) ? Math.max(1, Math.min(5, Math.floor(amountRaw))) : 1;
+      const tickets = Number.isFinite(amountRaw) ? Math.max(1, Math.min(10, Math.floor(amountRaw))) : 1;
       me.skinTickets = Math.min(999, me.skinTickets + tickets);
       scheduleSave();
       ack?.({ ok: true, skinTickets: me.skinTickets, cloudProfile: toCloudProfileSyncData(me) });
@@ -10022,6 +10959,8 @@ function setupSocial(io, deps) {
       const gachaResults = [];
       let totalRefundCoins = 0;
       let hasUncommonPlusInBatch = false;
+      const luckBoostActive = Number(me.activeBoosts?.luckUntil || 0) > Date.now();
+      const luckBoostPct = luckBoostActive ? 0.1 : 0;
       for (let i = 0; i < count; i++) {
         const forceUncommonPlus = count === 10 && i === count - 1 && !hasUncommonPlusInBatch;
         const res = rollSkinGachaServer(
@@ -10029,7 +10968,8 @@ function setupSocial(io, deps) {
           me.skinGachaPity,
           me.skinGachaLegendaryPity,
           forceUncommonPlus,
-          me.skinGachaMythicalPity || 0
+          me.skinGachaMythicalPity || 0,
+          luckBoostPct
         );
         const safeBuffs = getResolvedSkinBuffs(res.skin);
         const clampedBuff = clampSkinBuffValue(res.skin.buffValue, res.skin.rarity);
@@ -10053,7 +10993,7 @@ function setupSocial(io, deps) {
           me.coins += duplicateCoins;
           totalRefundCoins += duplicateCoins;
         }
-        if ((safeSkin.rarity === "legendary" || safeSkin.rarity === "mythical" || me.ownedSkins.length >= 8) && !me.unlockedTitles.includes("title_skin_collector")) {
+        if ((safeSkin.rarity === "legendary" || safeSkin.rarity === "mythical" || me.ownedSkins.length >= 5) && !me.unlockedTitles.includes("title_skin_collector")) {
           me.unlockedTitles.push("title_skin_collector");
         }
         gachaResults.push({ skin: safeSkin, isNew, duplicateCoins });
@@ -10069,6 +11009,70 @@ function setupSocial(io, deps) {
         skinTickets: me.skinTickets,
         ownedSkins: [...me.ownedSkins],
         cloudProfile: toCloudProfileSyncData(me)
+      });
+    });
+    socket.on("gacha:brag_skin", (payload, ack) => {
+      const me = getAuthedUser(socket);
+      if (!me) {
+        ack?.({ ok: false, error: "C\u1EA7n \u0111\u0103ng nh\u1EADp \u0111\u1EC3 khoe skin." });
+        return;
+      }
+      if (!checkSlidingLimit(`gacha_brag:${me.id}`, 10, 6e4)) {
+        ack?.({ ok: false, error: "B\u1EA1n khoe h\u01A1i nhanh, vui l\xF2ng \u0111\u1EE3i ch\xFAt." });
+        return;
+      }
+      const p = payload && typeof payload === "object" ? payload : {};
+      const skinId = typeof p.skinId === "string" ? p.skinId.trim() : "";
+      const def = SKIN_BY_ID.get(skinId);
+      if (!def || def.rarity !== "legendary" && def.rarity !== "mythical") {
+        ack?.({ ok: false, error: "Ch\u1EC9 c\xF3 th\u1EC3 khoe skin Legend ho\u1EB7c Mythical." });
+        return;
+      }
+      if (!me.ownedSkins.includes(skinId)) {
+        ack?.({ ok: false, error: "B\u1EA1n ch\u01B0a s\u1EDF h\u1EEFu skin n\xE0y." });
+        return;
+      }
+      const bragPayload = {
+        id: crypto2.randomUUID().slice(0, 12),
+        fromUserId: me.id,
+        fromUsername: me.username,
+        skinId: def.id,
+        skinName: def.name,
+        charId: def.charId,
+        rarity: def.rarity,
+        timestamp: Date.now()
+      };
+      const rarityLabel = def.rarity === "mythical" ? "MYTHICAL \u2728" : "LEGEND \u2605";
+      let sentCount = 0;
+      let queuedCount = 0;
+      for (const fid of me.friends) {
+        const friendSids = userSockets.get(fid);
+        if (friendSids && friendSids.size > 0) {
+          for (const sid of friendSids) {
+            io.to(sid).emit("social:gacha_brag", bragPayload);
+            io.to(sid).emit("social:notice", {
+              type: "success",
+              text: `${me.username} v\u1EEBa khoe skin ${rarityLabel}: ${def.name}!`
+            });
+          }
+          sentCount += 1;
+        } else {
+          const friendUser = getUserById(fid);
+          if (friendUser) {
+            const list = Array.isArray(friendUser.pendingGachaBrags) ? [...friendUser.pendingGachaBrags] : [];
+            if (!list.some((b) => b.fromUserId === me.id && b.skinId === def.id)) {
+              list.push(bragPayload);
+              if (list.length > 20) list.splice(0, list.length - 20);
+              friendUser.pendingGachaBrags = list;
+              scheduleSave();
+            }
+            queuedCount += 1;
+          }
+        }
+      }
+      ack?.({
+        ok: true,
+        message: sentCount > 0 || queuedCount > 0 ? `\u0110\xE3 khoe ${def.name} t\u1EDBi ${sentCount} b\u1EA1n online${queuedCount > 0 ? ` v\xE0 l\u01B0u cho ${queuedCount} b\u1EA1n offline (s\u1EBD hi\u1EC7n khi h\u1ECD v\xE0o game)` : ""}!` : `Ch\u01B0a c\xF3 b\u1EA1n b\xE8 \u0111\u1EC3 g\u1EEDi khoe ${def.name}.`
       });
     });
     socket.on("skin:equip", (payload, ack) => {
@@ -10208,8 +11212,10 @@ function setupSocial(io, deps) {
       if (targetUserId) {
         const target = getUserById(targetUserId);
         const me = getAuthedUser(socket);
-        if (target && target.profileHidden && me?.id !== target.id) {
-          ack?.({ ok: false, error: "Ng\u01B0\u1EDDi ch\u01A1i n\xE0y \u0111ang \u1EA9n h\u1ED3 s\u01A1." });
+        const isFriend = Boolean(me && target?.friends.includes(me.id));
+        const vis = target?.profileVisibility || (target?.profileHidden ? "private" : "public");
+        if (target && me?.id !== target.id && (vis === "private" || vis === "friends" && !isFriend)) {
+          ack?.({ ok: false, error: vis === "friends" ? "H\u1ED3 s\u01A1 n\xE0y ch\u1EC9 cho ph\xE9p b\u1EA1n b\xE8 xem." : "Ng\u01B0\u1EDDi ch\u01A1i n\xE0y \u0111ang \u1EA9n h\u1ED3 s\u01A1." });
           return;
         }
       }
@@ -13354,7 +14360,7 @@ function drawWorldStageSystem(ctx, map, time, platformBrokenTimers = [], isPotat
       ctx.setLineDash([]);
       ctx.restore();
     }
-    if (brokenLeft > 0) {
+    if (brokenLeft > 0.05) {
       const progress = Math.max(0, Math.min(1, 1 - brokenLeft / 10));
       ctx.save();
       ctx.strokeStyle = "rgba(232, 121, 249, 0.45)";
@@ -15782,7 +16788,8 @@ var GameRenderer = class {
         f.isRageActive,
         f.team,
         bananaOpts,
-        f.skinDef?.useDefaultModel ? null : f.skinDef
+        f.skinDef?.useDefaultModel ? null : f.skinDef,
+        f.luffyGear4Timer > 0
       );
       if (modelCosmetic?.modelStyle && !isMinimalFx) {
         ctx.restore();
@@ -15840,6 +16847,142 @@ var GameRenderer = class {
           }
         }
       }
+      if (f.def.id === "luffy") {
+        const g4 = f.luffyGear4Timer > 0;
+        const g5 = f.isRageActive;
+        if (g4 || g5) {
+          ctx.save();
+          const pulse = 1 + Math.sin(time * 12) * 0.08;
+          const auraGrad = ctx.createRadialGradient(0, -48, 8, 0, -48, 66 * pulse);
+          if (g5) {
+            auraGrad.addColorStop(0, "rgba(255, 255, 255, 0.42)");
+            auraGrad.addColorStop(0.55, "rgba(254, 240, 138, 0.24)");
+            auraGrad.addColorStop(1, "rgba(254, 240, 138, 0)");
+          } else {
+            auraGrad.addColorStop(0, "rgba(239, 68, 68, 0.34)");
+            auraGrad.addColorStop(0.6, "rgba(15, 23, 42, 0.25)");
+            auraGrad.addColorStop(1, "rgba(220, 38, 38, 0)");
+          }
+          ctx.fillStyle = auraGrad;
+          ctx.beginPath();
+          ctx.arc(0, -48, 66 * pulse, 0, Math.PI * 2);
+          ctx.fill();
+          if (g5) {
+            ctx.fillStyle = "rgba(255, 255, 255, 0.88)";
+            for (let i = 0; i < 6; i++) {
+              const ang = i / 6 * Math.PI * 2 + time * 1.4;
+              const cx = Math.cos(ang) * 34;
+              const cy = -58 + Math.sin(ang) * 14;
+              ctx.beginPath();
+              ctx.arc(cx, cy, 8.5 + i % 2 * 2.5, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          } else {
+            ctx.strokeStyle = "rgba(254, 202, 202, 0.72)";
+            ctx.lineWidth = 3;
+            ctx.setLineDash([8, 6]);
+            ctx.beginPath();
+            ctx.arc(0, -48, 44 * pulse, -time * 5, -time * 5 + Math.PI * 2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+          ctx.restore();
+        }
+        if (f.luffyStretchTimer > 0) {
+          ctx.save();
+          ctx.scale(f.facing, 1);
+          const dx = f.luffyStretchTargetX - f.x;
+          const dy = f.luffyStretchTargetY - (f.y - 46);
+          ctx.strokeStyle = g5 ? "#F8FAFC" : g4 ? "#1E293B" : "#FDE6C4";
+          ctx.lineWidth = 10;
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(8, -46);
+          ctx.lineTo(dx, dy);
+          ctx.stroke();
+          ctx.fillStyle = g5 ? "#FEF08A" : "#DC2626";
+          ctx.beginPath();
+          ctx.arc(dx, dy, 12, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+        if (f.luffyGatlingTimer > 0) {
+          ctx.save();
+          for (let i = 0; i < 4; i++) {
+            const ox = 28 + (Math.sin(time * 38 + i * 1.9) + 1) * 0.5 * 44;
+            const oy = -62 + i * 11 + Math.cos(time * 32 + i) * 4;
+            ctx.fillStyle = g5 ? "rgba(254, 240, 138, 0.8)" : "rgba(239, 68, 68, 0.78)";
+            ctx.beginPath();
+            ctx.ellipse(ox, oy, 16, 8, 0, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+        if (f.luffyBoltCatchTimer > 0) {
+          ctx.save();
+          if (f.luffyBoltCatchTimer > 0.5) {
+            const charge = 1 - Math.min(1, (f.luffyBoltCatchTimer - 0.5) / 1);
+            ctx.fillStyle = `rgba(51, 65, 85, ${0.45 + charge * 0.4})`;
+            ctx.beginPath();
+            ctx.ellipse(0, -180, 44 + charge * 18, 16 + charge * 6, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = `rgba(254, 240, 138, ${0.3 + charge * 0.65})`;
+            ctx.lineWidth = 2.5;
+            ctx.setLineDash([8, 6]);
+            ctx.beginPath();
+            ctx.moveTo(0, -164);
+            ctx.lineTo(0, -76);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.strokeStyle = `rgba(250, 204, 21, ${0.35 + charge * 0.65})`;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(0, -76, 16 * (1 - charge * 0.4), 0, Math.PI * 2);
+            ctx.stroke();
+          } else if (f.luffyBoltCatchTimer > 0.25) {
+            ctx.strokeStyle = "#FEF08A";
+            ctx.lineWidth = 6;
+            ctx.beginPath();
+            ctx.moveTo(0, -320);
+            ctx.lineTo(-14, -210);
+            ctx.lineTo(12, -145);
+            ctx.lineTo(0, -76);
+            ctx.stroke();
+            ctx.strokeStyle = "#FFFFFF";
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+            ctx.fillStyle = "#FEF08A";
+            ctx.beginPath();
+            ctx.arc(0, -76, 18 + Math.sin(time * 40) * 4, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "#FFFFFF";
+            ctx.beginPath();
+            ctx.arc(0, -76, 10 + Math.sin(time * 40) * 2, 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            const fade = Math.max(0, f.luffyBoltCatchTimer / 0.25);
+            ctx.fillStyle = `rgba(254, 240, 138, ${fade * 0.7})`;
+            ctx.beginPath();
+            ctx.arc(14, -56, 12 * fade, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+        if (f.luffyGiantPunchTimer > 0) {
+          ctx.save();
+          const tNorm = Math.min(1, f.luffyGiantPunchTimer / 0.44);
+          const fistX = 62 + (1 - tNorm) * 42;
+          ctx.fillStyle = g5 ? "#F8FAFC" : "#0F172A";
+          ctx.strokeStyle = "#FACC15";
+          ctx.lineWidth = 4;
+          ctx.fillRect(10, -68, fistX - 10, 36);
+          ctx.beginPath();
+          ctx.arc(fistX + 20, -50, 30, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
       if (f.def.id === "hakari") {
         if (f.isRageActive) {
           ctx.save();
@@ -15852,7 +16995,8 @@ var GameRenderer = class {
           ctx.beginPath();
           ctx.arc(0, -48, 60 * pulse, 0, Math.PI * 2);
           ctx.fill();
-          ctx.strokeStyle = "#86EFAC";
+          const hakariRingColor = f.skinDef && !f.skinDef.useDefaultModel ? f.skinDef.auraColor : "#86EFAC";
+          ctx.strokeStyle = hakariRingColor;
           ctx.lineWidth = 2.5;
           ctx.setLineDash([10, 8]);
           ctx.beginPath();
@@ -16445,7 +17589,7 @@ var GameRenderer = class {
     }
     ctx.restore();
   }
-  drawCharacterRig(ctx, charId, animState, animTime, hitFlash, isRage, playerIdx, bananaOpts, skinDef) {
+  drawCharacterRig(ctx, charId, animState, animTime, hitFlash, isRage, playerIdx, bananaOpts, skinDef, luffyGear4Active = false) {
     const t = animTime;
     const isRun = animState === "run";
     const isAtk = animState === "attack";
@@ -17794,22 +18938,40 @@ var GameRenderer = class {
         break;
       }
       case "hakari": {
-        drawLegs("#0F172A", "#334155");
-        drawTorso(35, 38, "#1E293B");
-        ctx.fillStyle = "#F8FAFC";
+        const isFever = sid === "skin_hakari_fever";
+        const isCrimson = sid === "skin_hakari_crimson";
+        const isJackpot = sid === "skin_hakari_jackpot";
+        const legColor = ss || "#0F172A";
+        const shoeColor = isJackpot ? "#FACC15" : isCrimson ? "#9F1239" : isFever ? "#5B21B6" : "#334155";
+        const jacketColor = sp || "#1E293B";
+        const shirtColor = isFever ? "#FCE7F3" : isCrimson ? "#18181B" : isJackpot ? "#FEF9C3" : "#F8FAFC";
+        const energyColor = isRage ? isJackpot ? "#FDE047" : sa || "#4ADE80" : sa || "#86EFAC";
+        const hairBase = isJackpot ? "#064E3B" : isCrimson ? "#450A0A" : isFever ? "#3B0764" : "#1E293B";
+        const hairTop = isJackpot ? "#FDE047" : isCrimson ? "#FB7185" : isFever ? "#F472B6" : "#FACC15";
+        const eyeGlow = isRage || isJackpot ? isJackpot ? "#4ADE80" : sa || "#4ADE80" : isFever ? "#E879F9" : isCrimson ? "#FACC15" : "#0F172A";
+        drawLegs(legColor, shoeColor);
+        drawTorso(35, 38, jacketColor);
+        ctx.fillStyle = shirtColor;
         ctx.fillRect(-9, -62 + bob, 18, 25);
-        ctx.fillStyle = isRage ? "#4ADE80" : "#86EFAC";
+        ctx.fillStyle = energyColor;
         ctx.fillRect(-11, -63 + bob, 3, 26);
         ctx.fillRect(8, -63 + bob, 3, 26);
-        ctx.fillStyle = "#94A3B8";
+        if (isJackpot || isCrimson) {
+          ctx.fillStyle = "#FACC15";
+          ctx.fillRect(-16, -63 + bob, 32, 3);
+          ctx.beginPath();
+          ctx.arc(0, -49 + bob, 3.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = isJackpot ? "#FACC15" : "#94A3B8";
         ctx.fillRect(-16, -37 + bob, 32, 5);
-        ctx.fillStyle = isRage ? "#4ADE80" : "#E2E8F0";
+        ctx.fillStyle = isRage ? energyColor : isJackpot ? "#4ADE80" : "#E2E8F0";
         ctx.fillRect(-4, -38 + bob, 8, 7);
         drawHead(14, "#FDE6C4", -2);
-        ctx.fillStyle = "#1E293B";
+        ctx.fillStyle = hairBase;
         ctx.fillRect(-13, -80 + bob, 25, 8);
-        ctx.fillStyle = "#FACC15";
-        ctx.strokeStyle = outline;
+        ctx.fillStyle = hairTop;
+        ctx.strokeStyle = isJackpot ? "#4ADE80" : outline;
         ctx.lineWidth = 1.6;
         ctx.beginPath();
         ctx.moveTo(-14, -77 + bob);
@@ -17823,11 +18985,83 @@ var GameRenderer = class {
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = isRage ? "#4ADE80" : "#0F172A";
+        ctx.fillStyle = eyeGlow;
         ctx.fillRect(4, -73 + bob, 5, 3);
         ctx.fillStyle = "#F8FAFC";
         ctx.fillRect(5, -66 + bob, 7, 2);
-        drawArm("#FDE6C4", isRage ? "#4ADE80" : "#86EFAC");
+        drawArm("#FDE6C4", energyColor);
+        break;
+      }
+      case "luffy": {
+        const isGear2 = sid === "skin_luffy_gear2";
+        const isGear3 = sid === "skin_luffy_gear3";
+        const isGear4Skin = sid === "skin_luffy_gear4" || luffyGear4Active;
+        const isGear5 = sid === "skin_luffy_gear5" || isRage;
+        const skinTone = isGear5 ? "#F8FAFC" : isGear2 ? "#FBCFE8" : "#FDE6C4";
+        const vestColor = isGear5 ? "#FFFFFF" : isGear4Skin ? "#7F1D1D" : sp || "#DC2626";
+        const shortsColor = isGear5 ? "#F1F5F9" : ss || "#1E3A8A";
+        const sashColor = isGear5 ? "#C084FC" : sa || "#FACC15";
+        const armColor = isGear4Skin || isGear3 ? "#18181B" : skinTone;
+        const fistTrim = isGear5 ? "#FEF08A" : isGear4Skin ? "#EF4444" : "#FACC15";
+        drawLegs(shortsColor, "#92400E");
+        drawTorso(isGear4Skin ? 40 : 34, 38, vestColor);
+        ctx.fillStyle = skinTone;
+        ctx.fillRect(-8, -62 + bob, 16, 25);
+        ctx.strokeStyle = isGear5 ? "#CBD5E1" : "#B91C1C";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-5, -56 + bob);
+        ctx.lineTo(5, -46 + bob);
+        ctx.moveTo(5, -56 + bob);
+        ctx.lineTo(-5, -46 + bob);
+        ctx.stroke();
+        ctx.fillStyle = sashColor;
+        ctx.fillRect(-17, -38 + bob, 34, 6);
+        if (isGear5) {
+          ctx.fillStyle = "rgba(255,255,255,0.92)";
+          ctx.beginPath();
+          ctx.arc(-18, -62 + bob, 8, 0, Math.PI * 2);
+          ctx.arc(18, -62 + bob, 8, 0, Math.PI * 2);
+          ctx.arc(0, -68 + bob, 7, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        drawHead(14, skinTone, -2);
+        ctx.fillStyle = isGear5 ? "#FFFFFF" : "#0F172A";
+        ctx.beginPath();
+        ctx.arc(0, -78 + bob, 14, Math.PI, Math.PI * 2);
+        ctx.fill();
+        if (!isGear5) {
+          ctx.fillStyle = "#FACC15";
+          ctx.strokeStyle = outline;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.ellipse(0, -82 + bob, 22, 5.5, -0.05, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(0, -83 + bob, 12, Math.PI, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = "#DC2626";
+          ctx.fillRect(-12, -85 + bob, 24, 3.5);
+        } else {
+          ctx.fillStyle = "#FFFFFF";
+          ctx.beginPath();
+          ctx.moveTo(-14, -78 + bob);
+          ctx.lineTo(-18, -94 + bob);
+          ctx.lineTo(-6, -88 + bob);
+          ctx.lineTo(0, -98 + bob);
+          ctx.lineTo(8, -88 + bob);
+          ctx.lineTo(18, -93 + bob);
+          ctx.lineTo(14, -78 + bob);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.fillStyle = isGear5 ? "#EF4444" : "#0F172A";
+        ctx.fillRect(4, -73 + bob, 4.5, 3);
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fillRect(3, -67 + bob, 8, 2.5);
+        drawArm(armColor, fistTrim);
         break;
       }
       case "boss_void_emperor": {
@@ -18721,6 +19955,26 @@ var GameRenderer = class {
         ctx.fillText("777", 0, 2);
         break;
       }
+      case "luffy": {
+        ctx.fillStyle = "rgba(250, 204, 21, 0.28)";
+        ctx.beginPath();
+        ctx.arc(0, 0, 84, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#FACC15";
+        ctx.strokeStyle = "#92400E";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.ellipse(0, 14, 72, 18, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, 10, 42, Math.PI, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#DC2626";
+        ctx.fillRect(-42, 0, 84, 12);
+        break;
+      }
       case "boss_void_emperor": {
         ctx.fillStyle = "rgba(10, 4, 24, 0.78)";
         ctx.strokeStyle = "#C084FC";
@@ -18971,6 +20225,389 @@ function toFinisherNetEvent(seq, payload) {
   };
 }
 
+// src/game/weather.ts
+var WEATHER_CATALOG = {
+  sunny: {
+    id: "sunny",
+    name: "N\u1EAFng \u0110\u1EB9p",
+    effectSummary: "\u0110i\u1EC1u ki\u1EC7n chi\u1EBFn \u0111\u1EA5u ti\xEAu chu\u1EA9n, t\u1EA7m nh\xECn r\xF5 r\xE0ng.",
+    color: "#FACC15",
+    frictionMultiplier: 1,
+    windForceX: 0,
+    visibilityDim: 0,
+    fireMultiplier: 1,
+    iceMultiplier: 1,
+    electricMultiplier: 1,
+    rageGainMultiplier: 1
+  },
+  rain: {
+    id: "rain",
+    name: "M\u01B0a R\xE0o",
+    effectSummary: "M\u1EB7t \u0111\u1EA5t tr\u01A1n tr\u01B0\u1EE3t \xB7 K\u1EF9 n\u0103ng \u0110i\u1EC7n lan qua v\u0169ng n\u01B0\u1EDBc \xB7 L\u1EEDa y\u1EBFu \u0111i 25%.",
+    color: "#38BDF8",
+    frictionMultiplier: 0.62,
+    windForceX: -25,
+    visibilityDim: 0.12,
+    fireMultiplier: 0.75,
+    iceMultiplier: 1.05,
+    electricMultiplier: 1.25,
+    rageGainMultiplier: 1
+  },
+  thunderstorm: {
+    id: "thunderstorm",
+    name: "B\xE3o S\u1EA5m S\xE9t",
+    effectSummary: "S\xE9t \u0111\xE1nh c\xF3 v\xF9ng c\u1EA3nh b\xE1o \xB7 Nh\xE2n v\u1EADt/S\xE0n kim lo\u1EA1i d\u1EABn \u0111i\u1EC7n m\u1EA1nh h\u01A1n.",
+    color: "#818CF8",
+    frictionMultiplier: 0.58,
+    windForceX: -65,
+    visibilityDim: 0.24,
+    fireMultiplier: 0.75,
+    iceMultiplier: 1,
+    electricMultiplier: 1.35,
+    rageGainMultiplier: 1.15
+  },
+  snow: {
+    id: "snow",
+    name: "Tuy\u1EBFt R\u01A1i",
+    effectSummary: "M\u1EB7t \u0111\u1EA5t tr\u01A1n nh\u1EB9 \xB7 K\u1EF9 n\u0103ng B\u0103ng m\u1EA1nh h\u01A1n 25%.",
+    color: "#BAE6FD",
+    frictionMultiplier: 0.68,
+    windForceX: 15,
+    visibilityDim: 0.08,
+    fireMultiplier: 0.9,
+    iceMultiplier: 1.25,
+    electricMultiplier: 1,
+    rageGainMultiplier: 1
+  },
+  blizzard: {
+    id: "blizzard",
+    name: "B\xE3o Tuy\u1EBFt",
+    effectSummary: "Gi\xF3 l\u1EA1nh th\u1ED5i l\u1EC7ch \u0111\u1EA1n \xB7 Gi\u1EA3m t\u1EA7m nh\xECn \xB7 B\u0103ng t\u0103ng 30% s\u1EE9c m\u1EA1nh.",
+    color: "#E0F2FE",
+    frictionMultiplier: 0.55,
+    windForceX: -140,
+    visibilityDim: 0.38,
+    fireMultiplier: 0.8,
+    iceMultiplier: 1.3,
+    electricMultiplier: 1,
+    rageGainMultiplier: 1.05
+  },
+  fog: {
+    id: "fog",
+    name: "S\u01B0\u01A1ng M\xF9 D\xE0y",
+    effectSummary: "H\u1EA1n ch\u1EBF t\u1EA7m nh\xECn t\u1EA7m xa, d\u1EC5 t\u1EA1o t\xECnh hu\u1ED1ng \u0111\xE1nh \xFAp b\u1EA5t ng\u1EDD.",
+    color: "#94A3B8",
+    frictionMultiplier: 0.95,
+    windForceX: 0,
+    visibilityDim: 0.45,
+    fireMultiplier: 1,
+    iceMultiplier: 1.05,
+    electricMultiplier: 1,
+    rageGainMultiplier: 1
+  },
+  sandstorm: {
+    id: "sandstorm",
+    name: "B\xE3o C\xE1t",
+    effectSummary: "Gi\xF3 c\xE1t m\u1EA1nh l\xE0m l\u1EC7ch qu\u1EF9 \u0111\u1EA1o \u0111\u1EA1n v\xE0 h\u1EA1n ch\u1EBF t\u1EA7m nh\xECn.",
+    color: "#F59E0B",
+    frictionMultiplier: 0.9,
+    windForceX: 165,
+    visibilityDim: 0.32,
+    fireMultiplier: 1.1,
+    iceMultiplier: 0.9,
+    electricMultiplier: 1,
+    rageGainMultiplier: 1.1
+  },
+  heatwave: {
+    id: "heatwave",
+    name: "N\u1EAFng N\xF3ng C\u1EF1c \u0110\u1ED9",
+    effectSummary: "K\u1EF9 n\u0103ng L\u1EEDa +20% s\xE1t th\u01B0\u01A1ng \xB7 T\xEDch N\u1ED9 nhanh h\u01A1n 20%.",
+    color: "#F97316",
+    frictionMultiplier: 1,
+    windForceX: 0,
+    visibilityDim: 0.05,
+    fireMultiplier: 1.2,
+    iceMultiplier: 0.85,
+    electricMultiplier: 1,
+    rageGainMultiplier: 1.2
+  }
+};
+function getElementWeatherMultiplier(element, weather, enabled) {
+  if (!enabled) return 1;
+  const meta = WEATHER_CATALOG[weather];
+  if (element === "fire") return meta.fireMultiplier;
+  if (element === "water") return weather === "rain" || weather === "thunderstorm" ? 1.15 : weather === "heatwave" ? 0.9 : 1;
+  if (element === "ice") return meta.iceMultiplier;
+  if (element === "electric") return meta.electricMultiplier;
+  return 1;
+}
+
+// src/game/systems/physics.ts
+function computeFighterMoveSpeed(f) {
+  let moveSpeed = f.baseSpeed;
+  if (f.slowTimer > 0) moveSpeed *= 0.58;
+  if (f.isRageActive) {
+    moveSpeed *= f.def.id === "gojo" ? 2 : f.def.id === "megumi" ? 1.1 : 1.15;
+  }
+  if ((f.luffyGear4Timer || 0) > 0) moveSpeed *= 1.35;
+  if (f.def.id === "goat" && f.hp <= f.maxHp * 0.7) moveSpeed *= 1.1;
+  if (f.def.id === "kensei" && f.hp > 0 && f.hp < f.maxHp * 0.4) moveSpeed *= 1.15;
+  if (f.chiliTimer > 0) moveSpeed *= 1.15;
+  if (f.milkCharge > 0) moveSpeed *= 0.72;
+  return moveSpeed;
+}
+function computeSlipFactor(weather, weatherEffectsEnabled) {
+  if (!weatherEffectsEnabled) return 1;
+  return WEATHER_CATALOG[weather]?.frictionMultiplier ?? 1;
+}
+function computeFighterGravity(charId, mapGravityScale, juggleHitsTaken) {
+  const baseGrav = charId === "graviton" ? 1280 : 1650;
+  const juggleGravBoost = 1 + Math.max(0, juggleHitsTaken) * 0.08;
+  return baseGrav * mapGravityScale * juggleGravBoost;
+}
+function computeAirWindForceX(weather, weatherEffectsEnabled) {
+  if (!weatherEffectsEnabled) return 0;
+  return (WEATHER_CATALOG[weather]?.windForceX ?? 0) * 0.35;
+}
+function canFighterAct(f) {
+  return f.hp > 0 && f.stunTimer <= 0 && f.freezeTimer <= 0 && f.timeStopTimer <= 0 && f.rootTimer <= 0;
+}
+function stepFighterPhysicsPrediction(f, flags, justPressedUp, dt, env) {
+  const result = {
+    jumped: false,
+    landedOnGroundOrPlatform: false,
+    bouncedOnPlatform: false,
+    detachedVine: false,
+    wallJumped: false,
+    onVine: false,
+    onWall: false
+  };
+  if (!Number.isFinite(dt) || dt <= 0) return result;
+  if (f.actionLockTimer > 0) f.actionLockTimer = Math.max(0, f.actionLockTimer - dt);
+  if (f.dashTimer > 0) f.dashTimer = Math.max(0, f.dashTimer - dt);
+  if (f.dropThroughTimer > 0) f.dropThroughTimer = Math.max(0, f.dropThroughTimer - dt);
+  if (f.vineCooldown > 0) f.vineCooldown = Math.max(0, f.vineCooldown - dt);
+  if (f.wallCooldown > 0) f.wallCooldown = Math.max(0, f.wallCooldown - dt);
+  if (f.slowTimer > 0) f.slowTimer = Math.max(0, f.slowTimer - dt);
+  if (f.chiliTimer > 0) f.chiliTimer = Math.max(0, f.chiliTimer - dt);
+  if (f.flyTimer > 0) f.flyTimer = Math.max(0, f.flyTimer - dt);
+  if (f.rollingTimer > 0) f.rollingTimer = Math.max(0, f.rollingTimer - dt);
+  if (f.hp <= 0 || f.stunTimer > 0 || f.freezeTimer > 0 || f.timeStopTimer > 0) {
+    if (f.hp > 0 && f.freezeTimer <= 0 && f.timeStopTimer <= 0) {
+      applySharedCollisionsAndGravity(f, dt, env, result);
+    }
+    return result;
+  }
+  if (flags.down && f.grounded && f.y < env.map.groundY - 4) {
+    f.dropThroughTimer = 0.22;
+    f.grounded = false;
+  }
+  f.isBlocking = flags.block && f.rootTimer <= 0 && f.actionLockTimer <= 0 && f.rollingTimer <= 0 && f.milkCharge === 0;
+  const canMove = f.actionLockTimer <= 0 && f.rootTimer <= 0 && f.rollingTimer <= 0 && !f.isBlocking && !f.activeBeam;
+  const moveSpeed = computeFighterMoveSpeed(f);
+  const slipFactor = computeSlipFactor(env.weather, env.weatherEffectsEnabled);
+  if (env.map.vines && env.map.vines.length > 0 && f.flyTimer <= 0 && f.attachedVineId) {
+    const vIdx = env.map.vines.findIndex((v) => v.id === f.attachedVineId);
+    const vine = vIdx >= 0 ? env.map.vines[vIdx] : void 0;
+    if (vine) {
+      let angle = env.vineStates?.[vIdx]?.angle ?? env.vineAngles?.[vIdx] ?? f.vineAngle ?? 0;
+      let angVel = env.vineStates?.[vIdx]?.angularVel ?? f.vineAngularVel ?? 0;
+      let pumpDir = 0;
+      if (flags.left) pumpDir -= 1;
+      if (flags.right) pumpDir += 1;
+      if (pumpDir !== 0) {
+        f.facing = pumpDir;
+        angVel += pumpDir * 3.8 * dt;
+      }
+      angVel += -18.5 / Math.max(0.5, vine.length / 180) * Math.sin(angle) * dt;
+      angVel *= Math.pow(0.86, dt);
+      angle = Math.max(-1.05, Math.min(1.05, angle + angVel * dt));
+      f.vineAngle = angle;
+      f.vineAngularVel = angVel;
+      f.x = Math.max(42, Math.min(env.map.worldWidth - 42, vine.anchorX + Math.sin(angle) * vine.length));
+      f.y = vine.anchorY + Math.cos(angle) * vine.length + 34;
+      f.vx = angVel * vine.length * Math.cos(angle);
+      f.vy = -angVel * vine.length * Math.sin(angle);
+      f.grounded = false;
+      f.jumpsUsed = 0;
+      if (justPressedUp || flags.down) {
+        const launchVx = angVel * vine.length * Math.cos(angle) * 1.15;
+        f.attachedVineId = null;
+        f.vineCooldown = 0.42;
+        f.vineAngle = 0;
+        f.vx = launchVx + (flags.left ? -220 : flags.right ? 220 : 0);
+        if (justPressedUp) {
+          f.vy = -f.jumpForce * 0.98;
+          f.jumpsUsed = 1;
+          result.jumped = true;
+        } else {
+          f.vy = 180;
+        }
+        result.detachedVine = true;
+      } else {
+        result.onVine = true;
+        return result;
+      }
+    } else {
+      f.attachedVineId = null;
+    }
+  }
+  if (f.wallClingSide !== 0) {
+    const side = f.wallClingSide;
+    const pressingAway = side === -1 && flags.right || side === 1 && flags.left;
+    if (f.grounded || f.attachedVineId || f.activeBeam || f.actionLockTimer > 0 || f.rollingTimer > 0 || f.isBlocking || f.rootTimer > 0) {
+      f.wallClingSide = 0;
+      f.wallClingDuration = 0;
+      f.wallCooldown = 0.25;
+    } else if (pressingAway) {
+      f.wallClingSide = 0;
+      f.wallClingDuration = 0;
+      f.wallCooldown = 0.28;
+      f.facing = -side;
+      f.vx = -side * (flags.up ? 340 : 140);
+      if (flags.up) {
+        f.vy = -f.jumpForce * 0.94;
+        f.jumpsUsed = 1;
+        result.wallJumped = true;
+        result.jumped = true;
+      }
+    } else {
+      f.x = side === -1 ? 42 : env.map.worldWidth - 42;
+      f.vx = 0;
+      f.facing = -side;
+      f.wallClingDuration += dt;
+      const drain = (0.14 + f.wallClingDuration * 0.055) * (flags.up ? 1.55 : 1) * dt;
+      f.wallStamina = Math.max(0, f.wallStamina - drain);
+      if (f.wallStamina <= 0) {
+        f.wallClingSide = 0;
+        f.wallClingDuration = 0;
+        f.wallCooldown = 1.45;
+        f.vx = -side * 125;
+        f.vy = 160;
+      } else {
+        const fatigueFactor = Math.max(0, 1 - f.wallStamina);
+        if (flags.up) {
+          f.vy = -Math.max(95, 235 - fatigueFactor * 125);
+        } else if (flags.down) {
+          f.vy = 310;
+        } else {
+          f.vy = 26 + fatigueFactor * fatigueFactor * 220;
+        }
+        f.y = Math.max(90, f.y + f.vy * dt);
+        if (f.y >= env.map.groundY) {
+          f.y = env.map.groundY;
+          f.vy = 0;
+          f.grounded = true;
+          f.wallClingSide = 0;
+          f.wallClingDuration = 0;
+          result.landedOnGroundOrPlatform = true;
+        } else {
+          f.grounded = false;
+          result.onWall = true;
+          return result;
+        }
+      }
+    }
+  }
+  if (canMove) {
+    let dir = 0;
+    if (flags.left) dir -= 1;
+    if (flags.right) dir += 1;
+    if (dir !== 0) {
+      f.facing = dir;
+      const accel = f.grounded ? 14 * slipFactor : 8;
+      f.vx += (dir * moveSpeed - f.vx) * Math.min(1, accel * dt);
+    } else {
+      const decel = f.grounded ? 16 * slipFactor : 3;
+      f.vx += (0 - f.vx) * Math.min(1, decel * dt);
+    }
+    if (f.flyTimer > 0) {
+      const flySpeed = moveSpeed * 0.92;
+      let flyVy = 0;
+      if (flags.up) flyVy -= flySpeed;
+      if (flags.down) flyVy += flySpeed;
+      f.vy += (flyVy - f.vy) * Math.min(1, 10 * dt);
+      f.grounded = false;
+    } else if (justPressedUp && f.jumpsUsed < 2) {
+      f.vy = -f.jumpForce;
+      f.grounded = false;
+      f.jumpsUsed += 1;
+      result.jumped = true;
+    }
+  } else if (f.rollingTimer <= 0 && f.dashTimer <= 0) {
+    const damp = f.grounded ? 14 : 5;
+    f.vx += (0 - f.vx) * Math.min(1, damp * dt);
+  }
+  applySharedCollisionsAndGravity(f, dt, env, result);
+  return result;
+}
+function applySharedCollisionsAndGravity(f, dt, env, result) {
+  const grav = computeFighterGravity(f.def.id, env.map.gravityScale, f.juggleHitsTaken);
+  if (f.flyTimer <= 0) {
+    f.vy += grav * dt;
+  }
+  if (!f.grounded && env.weatherEffectsEnabled && f.flyTimer <= 0) {
+    f.vx += computeAirWindForceX(env.weather, env.weatherEffectsEnabled) * dt;
+  }
+  const prevGlobalTime = Math.max(0, env.globalTime - dt);
+  if (f.grounded && f.y < env.map.groundY - 4) {
+    for (let pi = 0; pi < env.map.platforms.length; pi++) {
+      if ((env.platformBrokenTimers[pi] || 0) > 0) continue;
+      const plat = env.map.platforms[pi];
+      const prevPx = getPlatformDynamicX(plat, prevGlobalTime);
+      const curPx = getPlatformDynamicX(plat, env.globalTime);
+      if (Math.abs(f.y - plat.y) <= 3 && f.x >= prevPx - 16 && f.x <= prevPx + plat.w + 16) {
+        if (plat.kind === "moving") {
+          f.x += curPx - prevPx;
+        } else if (plat.kind === "conveyor" && plat.conveyorSpeed) {
+          f.x += plat.conveyorSpeed * dt;
+        }
+        break;
+      }
+    }
+  }
+  const prevY = f.y;
+  f.x += f.vx * dt;
+  f.y += f.vy * dt;
+  f.x = Math.max(42, Math.min(env.map.worldWidth - 42, f.x));
+  f.y = Math.max(f.flyTimer > 0 ? 90 : -250, f.y);
+  let landed = false;
+  if (f.vy >= 0 && f.dropThroughTimer <= 0) {
+    for (let pi = 0; pi < env.map.platforms.length; pi++) {
+      if ((env.platformBrokenTimers[pi] || 0) > 0) continue;
+      const plat = env.map.platforms[pi];
+      const px = getPlatformDynamicX(plat, env.globalTime);
+      if (f.x >= px - 14 && f.x <= px + plat.w + 14 && prevY <= plat.y + 12 && f.y >= plat.y) {
+        if (plat.kind === "bounce") {
+          f.y = plat.y - 2;
+          f.vy = -(plat.bounceForce || 940);
+          f.grounded = false;
+          f.jumpsUsed = 0;
+          result.bouncedOnPlatform = true;
+          landed = false;
+        } else {
+          f.y = plat.y;
+          f.vy = 0;
+          landed = true;
+        }
+        break;
+      }
+    }
+  }
+  if (f.y >= env.map.groundY) {
+    f.y = env.map.groundY;
+    f.vy = 0;
+    landed = true;
+  }
+  if (landed && !f.grounded) {
+    result.landedOnGroundOrPlatform = true;
+  }
+  f.grounded = landed;
+  if (landed) {
+    f.jumpsUsed = 0;
+  }
+}
+
 // src/game/systems/netcode.ts
 var RollbackNetcode = class {
   constructor() {
@@ -18978,117 +20615,352 @@ var RollbackNetcode = class {
     this.visualOffsets = /* @__PURE__ */ new Map();
     this.lastConfirmedSeq = -1;
     this.rollbacksCount = 0;
+    this.actionRollbacksCount = 0;
     this.maxRollbackFrames = 0;
     this.lastCorrectionPx = 0;
-    this.maxPending = 45;
+    this.maxPending = 90;
+    // ~1.5s at 60Hz
+    // Action prediction state
+    this.nextActionId = 1;
+    this.activePredictedAction = null;
+    this.actionRollbackBlendTimer = 0;
+    // Snapshot arrival telemetry for adaptive jitter buffer & packet loss
+    this.lastSnapTick = -1;
+    this.lastSnapArrivalPerf = 0;
+    this.expectedSnapIntervalSec = 1 / 45;
+    this.snapIntervalEmaSec = 1 / 45;
+    this.jitterEmaSec = 0;
+    this.tickGapWindow = [];
   }
-  // ~0.75s at 60Hz
   reset() {
     this.pendingInputs.length = 0;
     this.visualOffsets.clear();
     this.lastConfirmedSeq = -1;
     this.rollbacksCount = 0;
+    this.actionRollbacksCount = 0;
     this.maxRollbackFrames = 0;
     this.lastCorrectionPx = 0;
+    this.nextActionId = 1;
+    this.activePredictedAction = null;
+    this.actionRollbackBlendTimer = 0;
+    this.lastSnapTick = -1;
+    this.lastSnapArrivalPerf = 0;
+    this.snapIntervalEmaSec = 1 / 45;
+    this.jitterEmaSec = 0;
+    this.tickGapWindow.length = 0;
   }
-  recordLocalInput(seq, dt, flags, facing) {
+  recordSnapshotArrival(tick, nowPerf) {
+    if (this.lastSnapArrivalPerf > 0 && tick > this.lastSnapTick) {
+      const arrivalDelta = (nowPerf - this.lastSnapArrivalPerf) / 1e3;
+      if (arrivalDelta >= 4e-3 && arrivalDelta <= 0.5) {
+        const tickDiff = tick - this.lastSnapTick;
+        const expected = Math.max(0.014, Math.min(0.12, this.snapIntervalEmaSec));
+        const deviation = Math.abs(arrivalDelta - expected);
+        this.jitterEmaSec = this.jitterEmaSec * 0.82 + deviation * 0.18;
+        const perFrame = arrivalDelta / Math.max(1, tickDiff > 4 ? 2 : 1);
+        this.snapIntervalEmaSec = this.snapIntervalEmaSec * 0.82 + Math.min(0.1, perFrame) * 0.18;
+        const expectedSteps = tickDiff >= 4 ? Math.max(2, Math.round(tickDiff / 2)) : 1;
+        this.tickGapWindow.push({ received: 1, expected: expectedSteps });
+        if (this.tickGapWindow.length > 60) this.tickGapWindow.shift();
+      }
+    }
+    this.lastSnapTick = tick;
+    this.lastSnapArrivalPerf = nowPerf;
+  }
+  getPacketLossPct() {
+    if (this.tickGapWindow.length < 6) return 0;
+    let rec = 0;
+    let exp = 0;
+    for (let i = 0; i < this.tickGapWindow.length; i++) {
+      rec += this.tickGapWindow[i].received;
+      exp += this.tickGapWindow[i].expected;
+    }
+    if (exp <= rec) return 0;
+    return Math.min(100, Math.round((exp - rec) / exp * 100));
+  }
+  getJitterMs() {
+    return Math.round(this.jitterEmaSec * 1e3);
+  }
+  getSnapshotIntervalSec() {
+    return this.snapIntervalEmaSec;
+  }
+  /**
+   * Adaptive interpolation delay based on measured arrival interval & jitter.
+   * Smoothly lowers delay on clean connections (~45ms) and expands under jitter (~130ms).
+   */
+  getInterpDelaySec() {
+    const base = Math.max(this.expectedSnapIntervalSec, this.snapIntervalEmaSec) * 1.65;
+    const jitterPad = this.jitterEmaSec * 2.4;
+    return Math.min(0.135, Math.max(0.044, base + jitterPad));
+  }
+  getMaxExtrapSec() {
+    return Math.min(0.095, Math.max(0.045, this.snapIntervalEmaSec * 2.1 + this.jitterEmaSec));
+  }
+  recordLocalInput(seq, dt, flags, justPressedUp, facing, globalTime) {
     if (this.pendingInputs.length >= this.maxPending) {
       this.pendingInputs.shift();
     }
     this.pendingInputs.push({
       seq,
       at: typeof performance !== "undefined" ? performance.now() : Date.now(),
-      dt: Math.min(0.05, Math.max(8e-3, dt)),
+      dt: Math.min(0.05, Math.max(4e-3, dt)),
       flags: { ...flags },
-      facing
+      justPressedUp,
+      facing,
+      globalTime
     });
   }
   /**
-   * Predicts local player kinematics immediately for crisp zero-latency feel.
+   * Predicts local player kinematics immediately using the shared deterministic physics step.
    */
-  predictLocalFighter(f, flags, dt, groundY, worldWidth, gravityScale) {
-    if (f.hp <= 0 || f.stunTimer > 0 || f.freezeTimer > 0 || f.timeStopTimer > 0 || f.rootTimer > 0) {
-      return;
+  predictLocalFighter(f, flags, justPressedUp, dt, env) {
+    return stepFighterPhysicsPrediction(f, flags, justPressedUp, dt, env);
+  }
+  /**
+   * Phase 2: Immediate client-side action prediction for crisp combat feel.
+   * Only applies local animation, posture, anticipation SFX, and dash impulse.
+   * NEVER spawns damage, hitstop, blood, or fake hit confirmations.
+   */
+  predictLocalAction(f, seq, justPressed, flags, doubleTapDashDir) {
+    if (!canFighterAct(f) || f.rollingTimer > 0) return null;
+    const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+    const wantDash = Boolean(justPressed.dash || doubleTapDashDir !== 0);
+    if (wantDash && f.dashCooldown <= 0 && (f.actionLockTimer <= 0 || f.canCancelToSkill)) {
+      const dashDir = doubleTapDashDir !== 0 ? doubleTapDashDir : f.facing;
+      f.facing = dashDir;
+      f.dashTimer = 0.16;
+      f.dashCooldown = Number((1.15 * f.dashCdrFactor).toFixed(2));
+      f.actionLockTimer = 0;
+      f.vx = f.facing * 760;
+      f.vy = Math.min(f.vy, 0);
+      f.animState = "dash";
+      f.animTime = 0;
+      f.squashX = 1.24;
+      f.squashY = 0.82;
+      this.activePredictedAction = {
+        actionId: this.nextActionId++,
+        kind: "dash",
+        seq,
+        startedAt: now,
+        predictedAnim: "dash",
+        expectedCdAfter: f.dashCooldown,
+        confirmed: false,
+        rolledBack: false
+      };
+      return { kind: "dash", sfx: "dash" };
     }
-    const moveSpeed = Math.max(220, f.baseSpeed || 310);
-    let moveDir = 0;
-    if (flags.left && !flags.right) moveDir = -1;
-    else if (flags.right && !flags.left) moveDir = 1;
-    if (moveDir !== 0) {
-      f.facing = moveDir;
-      const targetVx = moveDir * moveSpeed * (f.isBlocking ? 0.45 : 1);
-      f.vx += (targetVx - f.vx) * Math.min(1, dt * 18);
-    } else if (f.grounded) {
-      f.vx *= Math.pow(1e-3, dt);
+    const canCastSkill = (f.actionLockTimer <= 0 || f.canCancelToSkill) && !f.isBlocking;
+    if (canCastSkill) {
+      const skillSlots = [
+        { key: "skill1", slot: 0 },
+        { key: "skill2", slot: 1 },
+        { key: "skill3", slot: 2 }
+      ];
+      for (const { key, slot } of skillSlots) {
+        if (justPressed[key] && f.skillCooldowns[slot] <= 0) {
+          f.animState = "skill";
+          f.animTime = 0;
+          f.squashX = 1.14;
+          f.squashY = 0.88;
+          f.actionLockTimer = Math.max(f.actionLockTimer, 0.18);
+          this.activePredictedAction = {
+            actionId: this.nextActionId++,
+            kind: key,
+            slot,
+            seq,
+            startedAt: now,
+            predictedAnim: "skill",
+            expectedCdAfter: 0.1,
+            confirmed: false,
+            rolledBack: false
+          };
+          return { kind: key, sfx: "skill" };
+        }
+      }
     }
-    if (flags.up && f.grounded && !f.isBlocking) {
-      f.vy = -(f.jumpForce || 640);
-      f.grounded = false;
+    if (justPressed.attack && f.actionLockTimer <= 0 && !f.isBlocking) {
+      const step = f.attackStep ?? 0;
+      f.animState = "attack";
+      f.animTime = 0;
+      f.squashX = step === 2 ? 1.22 : 1.15;
+      f.squashY = step === 2 ? 0.84 : 0.88;
+      f.actionLockTimer = 0.2;
+      this.activePredictedAction = {
+        actionId: this.nextActionId++,
+        kind: "attack",
+        seq,
+        startedAt: now,
+        predictedAnim: f.animState,
+        confirmed: false,
+        rolledBack: false
+      };
+      return { kind: "attack", sfx: "punch" };
     }
-    if (!f.grounded) {
-      f.vy += 1550 * gravityScale * dt;
+    if (justPressed.block && f.actionLockTimer <= 0 && flags.block) {
+      f.isBlocking = true;
+      f.animState = "block";
+      f.animTime = 0;
+      this.activePredictedAction = {
+        actionId: this.nextActionId++,
+        kind: "block",
+        seq,
+        startedAt: now,
+        predictedAnim: "block",
+        confirmed: false,
+        rolledBack: false
+      };
+      return { kind: "block", sfx: "click" };
     }
-    f.x = Math.max(28, Math.min(worldWidth - 28, f.x + f.vx * dt));
-    f.y += f.vy * dt;
-    if (f.y >= groundY) {
-      f.y = groundY;
-      f.vy = 0;
-      f.grounded = true;
+    return null;
+  }
+  /**
+   * Reconciles a predicted action against an authoritative server fighter state.
+   * Returns `{ keepLocalAnim, rolledBack }` so engine.ts never flickers confirmed swings
+   * and smoothly blends back if the server rejected the action.
+   */
+  reconcilePredictedAction(authAckSeq, serverAnimState, serverIsBlocking, serverDashCooldown, serverSkillCooldowns, serverActionLockTimer, serverStunOrFrozen) {
+    const act = this.activePredictedAction;
+    if (!act) {
+      return { keepLocalAnim: false, rolledBack: false, activeKind: null };
     }
+    const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+    const ageMs = now - act.startedAt;
+    if (serverStunOrFrozen) {
+      this.activePredictedAction = null;
+      this.actionRollbacksCount += 1;
+      this.actionRollbackBlendTimer = 0.08;
+      return { keepLocalAnim: false, rolledBack: true, activeKind: null };
+    }
+    const serverConfirmed = act.kind === "dash" && (serverDashCooldown > 0.05 || serverAnimState === "dash") || act.kind === "block" && serverIsBlocking || act.kind === "attack" && (serverAnimState === "attack" || serverActionLockTimer > 0.02) || (act.kind === "skill1" || act.kind === "skill2" || act.kind === "skill3") && act.slot !== void 0 && (serverSkillCooldowns[act.slot] > 0.05 || serverAnimState === "skill");
+    if (serverConfirmed) {
+      act.confirmed = true;
+      this.activePredictedAction = null;
+      return { keepLocalAnim: false, rolledBack: false, activeKind: act.kind };
+    }
+    const ackPassed = typeof authAckSeq === "number" && authAckSeq >= act.seq;
+    if (ackPassed && ageMs > 45 || ageMs > 280) {
+      this.activePredictedAction = null;
+      this.actionRollbacksCount += 1;
+      this.actionRollbackBlendTimer = 0.09;
+      return { keepLocalAnim: false, rolledBack: true, activeKind: null };
+    }
+    return { keepLocalAnim: true, rolledBack: false, activeKind: act.kind };
+  }
+  isInActionRollbackBlend() {
+    return this.actionRollbackBlendTimer > 0;
   }
   /**
    * Reconciles local predicted position against the server's authoritative state.
-   * Drops confirmed inputs, replays any unacknowledged inputs, and stores a
-   * smooth visual error offset if misprediction exceeds threshold.
+   * Uses strict monotonic `lastProcessedInputSeq` ack instead of RTT guesswork.
+   * Damps horizontal correction during actionLock / dash / hitstop to preserve combat rhythm.
    */
-  reconcileLocalFighter(fighterIndex, currentPredictedX, currentPredictedY, authX, authY, authVx, authVy, authGrounded, authAckSeq, localFighter, groundY, worldWidth, gravityScale, rttMs) {
+  reconcileLocalFighter(fighterIndex, currentPredictedX, currentPredictedY, authX, authY, authVx, authVy, authGrounded, authFacing, authJumpsUsed, authAckSeq, localFighter, env, isHitStopActive = false) {
     if (typeof authAckSeq === "number" && authAckSeq >= 0) {
       this.lastConfirmedSeq = Math.max(this.lastConfirmedSeq, authAckSeq);
-      const nowT = typeof performance !== "undefined" ? performance.now() : Date.now();
-      const hasRtt = typeof rttMs === "number" && Number.isFinite(rttMs) && rttMs > 0;
-      const cutoff = nowT - (hasRtt ? Math.min(400, rttMs) : 0);
-      this.pendingInputs = this.pendingInputs.filter((p) => {
-        if (p.seq < this.lastConfirmedSeq) return false;
-        return hasRtt ? p.at > cutoff : p.seq > this.lastConfirmedSeq;
-      });
-    } else if (this.pendingInputs.length > 6) {
-      this.pendingInputs.splice(0, this.pendingInputs.length - 3);
+      this.pendingInputs = this.pendingInputs.filter((p) => p.seq > this.lastConfirmedSeq);
+    } else if (this.pendingInputs.length > 8) {
+      this.pendingInputs.splice(0, this.pendingInputs.length - 4);
     }
     const sim = {
-      ...localFighter,
+      def: localFighter.def,
       x: authX,
       y: authY,
       vx: authVx,
       vy: authVy,
-      grounded: authGrounded
+      facing: authFacing,
+      grounded: authGrounded,
+      baseSpeed: localFighter.baseSpeed,
+      jumpForce: localFighter.jumpForce,
+      hp: localFighter.hp,
+      maxHp: localFighter.maxHp,
+      isRageActive: localFighter.isRageActive,
+      isBlocking: localFighter.isBlocking,
+      jumpsUsed: authJumpsUsed,
+      dropThroughTimer: localFighter.dropThroughTimer,
+      actionLockTimer: localFighter.actionLockTimer,
+      dashTimer: localFighter.dashTimer,
+      stunTimer: localFighter.stunTimer,
+      freezeTimer: localFighter.freezeTimer,
+      timeStopTimer: localFighter.timeStopTimer,
+      rootTimer: localFighter.rootTimer,
+      slowTimer: localFighter.slowTimer,
+      rollingTimer: localFighter.rollingTimer,
+      chiliTimer: localFighter.chiliTimer,
+      milkCharge: localFighter.milkCharge,
+      flyTimer: localFighter.flyTimer,
+      juggleHitsTaken: localFighter.juggleHitsTaken,
+      attachedVineId: localFighter.attachedVineId,
+      vineAngle: localFighter.vineAngle,
+      vineAngularVel: localFighter.vineAngularVel,
+      vineCooldown: localFighter.vineCooldown,
+      wallClingSide: localFighter.wallClingSide,
+      wallStamina: localFighter.wallStamina,
+      wallCooldown: localFighter.wallCooldown,
+      wallClingDuration: localFighter.wallClingDuration,
+      activeBeam: localFighter.activeBeam
     };
     const replayCount = this.pendingInputs.length;
     for (let i = 0; i < replayCount; i++) {
       const inp = this.pendingInputs[i];
-      this.predictLocalFighter(sim, inp.flags, inp.dt, groundY, worldWidth, gravityScale);
-    }
-    const errX = sim.x - currentPredictedX;
-    const errY = sim.y - currentPredictedY;
-    const errDist = Math.hypot(errX, errY);
-    if (errDist > 2.5 && errDist < 190) {
-      this.rollbacksCount += 1;
-      if (replayCount > this.maxRollbackFrames) {
-        this.maxRollbackFrames = replayCount;
-      }
-      this.lastCorrectionPx = Math.round(errDist);
-      const prev = this.visualOffsets.get(fighterIndex) || { dx: 0, dy: 0 };
-      this.visualOffsets.set(fighterIndex, {
-        dx: prev.dx - errX,
-        dy: prev.dy - errY
+      stepFighterPhysicsPrediction(sim, inp.flags, inp.justPressedUp, inp.dt, {
+        ...env,
+        globalTime: inp.globalTime
       });
-    } else if (errDist >= 190) {
+    }
+    const rawErrX = sim.x - currentPredictedX;
+    const rawErrY = sim.y - currentPredictedY;
+    const rawErrDist = Math.hypot(rawErrX, rawErrY);
+    if (rawErrDist <= 3.5) {
+      return {
+        x: currentPredictedX,
+        y: currentPredictedY,
+        vx: sim.vx,
+        vy: sim.vy,
+        grounded: sim.grounded,
+        hardSnapped: false
+      };
+    }
+    if (rawErrDist >= 190) {
       this.visualOffsets.set(fighterIndex, { dx: 0, dy: 0 });
       this.pendingInputs.length = 0;
+      this.lastCorrectionPx = Math.round(rawErrDist);
+      return {
+        x: sim.x,
+        y: sim.y,
+        vx: sim.vx,
+        vy: sim.vy,
+        grounded: sim.grounded,
+        hardSnapped: true
+      };
     }
-    return { x: sim.x, y: sim.y };
+    const protectCombatRhythm = isHitStopActive || localFighter.actionLockTimer > 0 || localFighter.dashTimer > 0;
+    const errX = protectCombatRhythm ? rawErrX * 0.25 : rawErrX;
+    const errY = rawErrY;
+    this.rollbacksCount += 1;
+    if (replayCount > this.maxRollbackFrames) {
+      this.maxRollbackFrames = replayCount;
+    }
+    this.lastCorrectionPx = Math.round(rawErrDist);
+    const nextX = currentPredictedX + errX;
+    const nextY = currentPredictedY + errY;
+    const prev = this.visualOffsets.get(fighterIndex) || { dx: 0, dy: 0 };
+    const clampedDx = Math.max(-90, Math.min(90, prev.dx - errX));
+    const clampedDy = Math.max(-90, Math.min(90, prev.dy - errY));
+    this.visualOffsets.set(fighterIndex, { dx: clampedDx, dy: clampedDy });
+    return {
+      x: nextX,
+      y: nextY,
+      vx: sim.vx,
+      vy: sim.vy,
+      grounded: sim.grounded,
+      hardSnapped: false
+    };
   }
   decayVisualOffsets(dt) {
-    const k = Math.exp(-22 * dt);
+    const k = Math.exp(-20 * dt);
+    if (this.actionRollbackBlendTimer > 0) {
+      this.actionRollbackBlendTimer = Math.max(0, this.actionRollbackBlendTimer - dt);
+    }
     for (const [idx, off] of this.visualOffsets.entries()) {
       off.dx *= k;
       off.dy *= k;
@@ -19103,9 +20975,19 @@ var RollbackNetcode = class {
     return this.visualOffsets.get(fighterIndex) || { dx: 0, dy: 0 };
   }
   getStats(rttMs) {
+    const safeRtt = rttMs ?? 0;
+    const jitterMs = this.getJitterMs();
+    const packetLossPct = this.getPacketLossPct();
+    const interpDelayMs = Math.round(this.getInterpDelaySec() * 1e3);
+    const badNetwork = packetLossPct >= 5 || jitterMs >= 35 || safeRtt >= 160;
     return {
-      rttMs: rttMs ?? 0,
+      rttMs: safeRtt,
+      jitterMs,
+      packetLossPct,
+      interpDelayMs,
+      badNetwork,
       rollbacks: this.rollbacksCount,
+      actionRollbacks: this.actionRollbacksCount,
       maxRollbackFrames: this.maxRollbackFrames,
       predictedFrames: this.pendingInputs.length,
       pendingInputs: this.pendingInputs.length,
@@ -19290,123 +21172,6 @@ function getHakariSkillLocks(params) {
   return [false, false, c3Locked];
 }
 
-// src/game/weather.ts
-var WEATHER_CATALOG = {
-  sunny: {
-    id: "sunny",
-    name: "N\u1EAFng \u0110\u1EB9p",
-    effectSummary: "\u0110i\u1EC1u ki\u1EC7n chi\u1EBFn \u0111\u1EA5u ti\xEAu chu\u1EA9n, t\u1EA7m nh\xECn r\xF5 r\xE0ng.",
-    color: "#FACC15",
-    frictionMultiplier: 1,
-    windForceX: 0,
-    visibilityDim: 0,
-    fireMultiplier: 1,
-    iceMultiplier: 1,
-    electricMultiplier: 1,
-    rageGainMultiplier: 1
-  },
-  rain: {
-    id: "rain",
-    name: "M\u01B0a R\xE0o",
-    effectSummary: "M\u1EB7t \u0111\u1EA5t tr\u01A1n tr\u01B0\u1EE3t \xB7 K\u1EF9 n\u0103ng \u0110i\u1EC7n lan qua v\u0169ng n\u01B0\u1EDBc \xB7 L\u1EEDa y\u1EBFu \u0111i 25%.",
-    color: "#38BDF8",
-    frictionMultiplier: 0.62,
-    windForceX: -25,
-    visibilityDim: 0.12,
-    fireMultiplier: 0.75,
-    iceMultiplier: 1.05,
-    electricMultiplier: 1.25,
-    rageGainMultiplier: 1
-  },
-  thunderstorm: {
-    id: "thunderstorm",
-    name: "B\xE3o S\u1EA5m S\xE9t",
-    effectSummary: "S\xE9t \u0111\xE1nh c\xF3 v\xF9ng c\u1EA3nh b\xE1o \xB7 Nh\xE2n v\u1EADt/S\xE0n kim lo\u1EA1i d\u1EABn \u0111i\u1EC7n m\u1EA1nh h\u01A1n.",
-    color: "#818CF8",
-    frictionMultiplier: 0.58,
-    windForceX: -65,
-    visibilityDim: 0.24,
-    fireMultiplier: 0.75,
-    iceMultiplier: 1,
-    electricMultiplier: 1.35,
-    rageGainMultiplier: 1.15
-  },
-  snow: {
-    id: "snow",
-    name: "Tuy\u1EBFt R\u01A1i",
-    effectSummary: "M\u1EB7t \u0111\u1EA5t tr\u01A1n nh\u1EB9 \xB7 K\u1EF9 n\u0103ng B\u0103ng m\u1EA1nh h\u01A1n 25%.",
-    color: "#BAE6FD",
-    frictionMultiplier: 0.68,
-    windForceX: 15,
-    visibilityDim: 0.08,
-    fireMultiplier: 0.9,
-    iceMultiplier: 1.25,
-    electricMultiplier: 1,
-    rageGainMultiplier: 1
-  },
-  blizzard: {
-    id: "blizzard",
-    name: "B\xE3o Tuy\u1EBFt",
-    effectSummary: "Gi\xF3 l\u1EA1nh th\u1ED5i l\u1EC7ch \u0111\u1EA1n \xB7 Gi\u1EA3m t\u1EA7m nh\xECn \xB7 B\u0103ng t\u0103ng 30% s\u1EE9c m\u1EA1nh.",
-    color: "#E0F2FE",
-    frictionMultiplier: 0.55,
-    windForceX: -140,
-    visibilityDim: 0.38,
-    fireMultiplier: 0.8,
-    iceMultiplier: 1.3,
-    electricMultiplier: 1,
-    rageGainMultiplier: 1.05
-  },
-  fog: {
-    id: "fog",
-    name: "S\u01B0\u01A1ng M\xF9 D\xE0y",
-    effectSummary: "H\u1EA1n ch\u1EBF t\u1EA7m nh\xECn t\u1EA7m xa, d\u1EC5 t\u1EA1o t\xECnh hu\u1ED1ng \u0111\xE1nh \xFAp b\u1EA5t ng\u1EDD.",
-    color: "#94A3B8",
-    frictionMultiplier: 0.95,
-    windForceX: 0,
-    visibilityDim: 0.45,
-    fireMultiplier: 1,
-    iceMultiplier: 1.05,
-    electricMultiplier: 1,
-    rageGainMultiplier: 1
-  },
-  sandstorm: {
-    id: "sandstorm",
-    name: "B\xE3o C\xE1t",
-    effectSummary: "Gi\xF3 c\xE1t m\u1EA1nh l\xE0m l\u1EC7ch qu\u1EF9 \u0111\u1EA1o \u0111\u1EA1n v\xE0 h\u1EA1n ch\u1EBF t\u1EA7m nh\xECn.",
-    color: "#F59E0B",
-    frictionMultiplier: 0.9,
-    windForceX: 165,
-    visibilityDim: 0.32,
-    fireMultiplier: 1.1,
-    iceMultiplier: 0.9,
-    electricMultiplier: 1,
-    rageGainMultiplier: 1.1
-  },
-  heatwave: {
-    id: "heatwave",
-    name: "N\u1EAFng N\xF3ng C\u1EF1c \u0110\u1ED9",
-    effectSummary: "K\u1EF9 n\u0103ng L\u1EEDa +20% s\xE1t th\u01B0\u01A1ng \xB7 T\xEDch N\u1ED9 nhanh h\u01A1n 20%.",
-    color: "#F97316",
-    frictionMultiplier: 1,
-    windForceX: 0,
-    visibilityDim: 0.05,
-    fireMultiplier: 1.2,
-    iceMultiplier: 0.85,
-    electricMultiplier: 1,
-    rageGainMultiplier: 1.2
-  }
-};
-function getElementWeatherMultiplier(element, weather, enabled) {
-  if (!enabled) return 1;
-  const meta = WEATHER_CATALOG[weather];
-  if (element === "fire") return meta.fireMultiplier;
-  if (element === "water") return weather === "rain" || weather === "thunderstorm" ? 1.15 : weather === "heatwave" ? 0.9 : 1;
-  if (element === "ice") return meta.iceMultiplier;
-  if (element === "electric") return meta.electricMultiplier;
-  return 1;
-}
-
 // src/game/engine.ts
 var GameEngine = class _GameEngine {
   constructor(canvas, config, settings, saveData, onHudUpdate, onMatchComplete, onSpendCoin, isDemo = false) {
@@ -19430,7 +21195,9 @@ var GameEngine = class _GameEngine {
     this.hostSnapshotAccum = 0;
     this.lastGuestReplayPerf = 0;
     this.lastSnapshotRecvPerf = 0;
-    this.snapshotIntervalEma = 0.033;
+    this.snapshotIntervalEma = 1 / 45;
+    this.prevExportedActions = null;
+    this.lastInputEmitPerf = 0;
     // Snapshot buffer for smooth remote-fighter interpolation (guest side)
     this.snapBuf = [];
     this.clockOff = null;
@@ -19539,8 +21306,8 @@ var GameEngine = class _GameEngine {
           this.update(dt);
           if (this.isOnlineHost && this.onHostSnapshot && !this.isMatchOver) {
             this.hostSnapshotAccum += dt;
-            if (this.pendingNetEvents.length > 0 || this.hostSnapshotAccum >= 0.031) {
-              this.hostSnapshotAccum = Math.max(0, this.hostSnapshotAccum - 1 / 30);
+            if (this.pendingNetEvents.length > 0 || this.hostSnapshotAccum >= 0.021) {
+              this.hostSnapshotAccum = Math.max(0, this.hostSnapshotAccum - 1 / 45);
               this.onHostSnapshot(this.exportNetSnapshot());
             }
           }
@@ -20075,6 +21842,7 @@ var GameEngine = class _GameEngine {
     const isBossChar = def.id === RAID_BOSS_ID;
     const isBossPlayer = this.isBossFight && team === 0 && !isBossChar;
     const isVsBotEnemy = this.config.mode === "vs_bot" && !this.isDemo && team === 1 && !isBossChar;
+    let weightMult = 1;
     if (isBossPlayer) {
       hpMult += 0.6;
       dmgMult += 0.35;
@@ -20085,30 +21853,71 @@ var GameEngine = class _GameEngine {
       rageMult *= 1.3;
       resist *= 0.82;
       lifestealPct += 0.05;
+      if (this.isRaidCoop) {
+        const friendCount = Math.max(0, Math.min(3, Math.floor(Number(this.config.raidFriendCount) || 0)));
+        if (friendCount > 0) {
+          const fBonus = friendCount * 0.1;
+          hpMult *= 1 + fBonus;
+          dmgMult *= 1 + fBonus;
+          defMult *= 1 + fBonus;
+          spdMult *= 1 + fBonus;
+          critAdd += def.stats.critRate * fBonus;
+          jumpMult *= 1 + fBonus;
+          weightMult *= 1 + fBonus;
+        }
+      }
     } else if (isVsBotEnemy) {
       const diff = this.config.botDifficulty;
       if (diff === "easy") {
-        dmgMult *= 0.68;
-        cdr *= 1.45;
-        dashCdr *= 1.45;
-        rageMult *= 0.7;
+        hpMult *= 0.75;
+        dmgMult *= 0.75;
+        spdMult *= 0.75;
+        jumpMult *= 0.75;
+        cdr *= 1.25;
+        dashCdr *= 1.25;
+        rageMult *= 0.75;
       } else if (diff === "normal") {
-        dmgMult *= 0.85;
-        cdr *= 1.18;
-        dashCdr *= 1.2;
-        rageMult *= 0.88;
+        hpMult *= 1.1;
+        dmgMult *= 1.1;
+        spdMult *= 1.1;
+        jumpMult *= 1.1;
+        cdr *= 0.9;
+        dashCdr *= 0.9;
+        rageMult *= 1;
       } else if (diff === "hard") {
-        dmgMult *= 0.96;
-        cdr *= 1.05;
-        dashCdr *= 1.05;
-      } else {
-        dmgMult *= 1.04;
-        cdr *= 0.95;
-        dashCdr *= 0.95;
+        hpMult *= 1.15;
+        dmgMult *= 1.15;
+        spdMult *= 1.15;
+        jumpMult *= 1.15;
+        cdr *= 0.85;
+        dashCdr *= 0.85;
         rageMult *= 1.05;
+      } else {
+        hpMult *= 1.2;
+        dmgMult *= 1.2;
+        spdMult *= 1.2;
+        jumpMult *= 1.2;
+        cdr *= 0.8;
+        dashCdr *= 0.8;
+        rageMult *= 1.1;
+      }
+      if (this.config.botRageActive) {
+        hpMult *= 2;
+        dmgMult *= 2;
+        cdr *= 0.5;
+        dashCdr *= 0.5;
       }
     }
-    const clampedCdr = Math.max(isBossPlayer ? 0.38 : 0.5, Math.min(1.55, cdr));
+    const teamFighter = this.config.teamFighters?.[index];
+    const nowBoostMs = Date.now();
+    const hasDamageBoost = !this.isDemo && !this.isSkillPreview && !isBossChar && (teamFighter ? Boolean(teamFighter.damageBoostActive) : index === 0 && team === 0 && Number(this.saveData.activeBoosts?.damageUntil || 0) > nowBoostMs);
+    const hasRegenBoost = !this.isDemo && !this.isSkillPreview && !isBossChar && (teamFighter ? Boolean(teamFighter.regenBoostActive) : index === 0 && team === 0 && Number(this.saveData.activeBoosts?.regenUntil || 0) > nowBoostMs);
+    if (hasDamageBoost) {
+      dmgMult *= 1.25;
+    }
+    const regenBoostMult = hasRegenBoost ? 1.25 : 1;
+    const minCdrFloor = isVsBotEnemy && this.config.botRageActive ? 0.25 : isBossPlayer ? 0.38 : 0.45;
+    const clampedCdr = Math.max(minCdrFloor, Math.min(1.55, cdr));
     const maxHp = this.config.mode === "practice" && index === 1 ? 4e3 : Math.round(def.stats.hp * hpMult);
     const bossP1 = RAID_BOSS_PHASE_SKILLS[1];
     const maxCds = isBossChar && bossP1.length >= 3 ? [bossP1[0].cooldown, bossP1[1].cooldown, bossP1[2].cooldown] : [
@@ -20117,7 +21926,7 @@ var GameEngine = class _GameEngine {
       Number((def.skills[2].cooldown * clampedCdr).toFixed(2))
     ];
     if (isBossChar) rageMult = 0;
-    const clampedStartRage = this.config.rageEnabled && !isBossChar ? Math.min(85, Math.round(startingRage)) : 0;
+    const clampedStartRage = this.config.rageEnabled && !isBossChar ? Math.min(40, Math.round(startingRage)) : 0;
     return {
       index,
       team,
@@ -20143,15 +21952,16 @@ var GameEngine = class _GameEngine {
       baseSpeed: def.stats.speed * spdMult,
       critRate: Math.min(0.75, def.stats.critRate + critAdd),
       jumpForce: def.stats.jumpForce * jumpMult,
-      weight: def.stats.weight,
+      weight: def.stats.weight * weightMult,
       cdrFactor: clampedCdr,
-      dashCdrFactor: Math.max(isBossPlayer ? 0.35 : 0.45, Math.min(1.55, dashCdr)),
+      dashCdrFactor: Math.max(minCdrFloor, Math.min(1.55, dashCdr)),
       rageGainFactor: rageMult,
       statusResistFactor: Math.max(0.3, resist),
       lifestealPct: Math.min(0.45, lifestealPct),
       thornReflectPct: Math.min(0.45, thornReflectPct),
       critDamageBonus: Math.min(1.5, critDamageBonus),
       hpRegenPerSec,
+      regenBoostMult,
       antiHealPct: Math.min(0.85, antiHealPct),
       armorPiercePct: Math.min(0.75, armorPiercePct),
       executeDmgPct: Math.min(0.45, executeDmgPct),
@@ -20348,6 +22158,20 @@ var GameEngine = class _GameEngine {
       hakariKickTargetIdx: -1,
       hakariKickCastId: 0,
       hakariJackpotTimer: 0,
+      luffyGear4Timer: 0,
+      luffyStretchTimer: 0,
+      luffyStretchTargetX: 0,
+      luffyStretchTargetY: 0,
+      luffyGatlingTimer: 0,
+      luffyGatlingTicks: 0,
+      luffyGatlingTargetIdx: -1,
+      luffyGatlingCastId: 0,
+      luffyBoltCatchTimer: 0,
+      luffyBoltStep: 0,
+      luffyBoltTargetIdx: -1,
+      luffyBoltCastId: 0,
+      luffyGiantPunchTimer: 0,
+      luffyWallSlamTimer: 0,
       roundsWon: 0,
       damageDealt: 0,
       maxCombo: 0,
@@ -20389,8 +22213,8 @@ var GameEngine = class _GameEngine {
             this.update(dt);
             if (this.isOnlineHost && this.onHostSnapshot && !this.isMatchOver) {
               this.hostSnapshotAccum += dt;
-              if (this.pendingNetEvents.length > 0 || this.hostSnapshotAccum >= 0.031) {
-                this.hostSnapshotAccum = Math.max(0, this.hostSnapshotAccum - 1 / 30);
+              if (this.pendingNetEvents.length > 0 || this.hostSnapshotAccum >= 0.021) {
+                this.hostSnapshotAccum = Math.max(0, this.hostSnapshotAccum - 1 / 45);
                 this.onHostSnapshot(this.exportNetSnapshot());
               }
             }
@@ -20986,10 +22810,30 @@ var GameEngine = class _GameEngine {
     this.emitHud();
   }
   setLocalInputSeq(seq, rttMs) {
-    this.lastLocalInputSeq = seq;
+    if (seq > this.lastLocalInputSeq) {
+      this.lastLocalInputSeq = seq;
+    }
     if (typeof rttMs === "number" && Number.isFinite(rttMs)) {
       this.localRttMs = Math.max(0, Math.round(rttMs));
     }
+  }
+  setLocalRttMs(rttMs) {
+    if (typeof rttMs === "number" && Number.isFinite(rttMs)) {
+      this.localRttMs = Math.max(0, Math.round(rttMs));
+    }
+  }
+  setOnLocalInputTick(cb) {
+    this.onLocalInputTick = cb;
+  }
+  buildPhysicsEnv() {
+    return {
+      map: this.map,
+      weather: this.weather,
+      weatherEffectsEnabled: this.config.weatherEffectsEnabled,
+      globalTime: this.globalTime,
+      platformBrokenTimers: this.platformBrokenTimers,
+      vineStates: this.vineStates
+    };
   }
   /** Plays a finisher effect on the arena (available to both winner & loser online). */
   triggerOnlineFinisherById(victoryEffectId, preferredVictimIndex) {
@@ -21192,6 +23036,14 @@ var GameEngine = class _GameEngine {
         hakariPunchFxTimer: r2(f.hakariPunchFxTimer),
         hakariKickTimer: r2(f.hakariKickTimer),
         hakariJackpotTimer: r2(f.hakariJackpotTimer),
+        luffyGear4Timer: r2(f.luffyGear4Timer),
+        luffyStretchTimer: r2(f.luffyStretchTimer),
+        luffyStretchTargetX: Math.round(f.luffyStretchTargetX),
+        luffyStretchTargetY: Math.round(f.luffyStretchTargetY),
+        luffyGatlingTimer: r2(f.luffyGatlingTimer),
+        luffyBoltCatchTimer: r2(f.luffyBoltCatchTimer),
+        luffyGiantPunchTimer: r2(f.luffyGiantPunchTimer),
+        luffyWallSlamTimer: r2(f.luffyWallSlamTimer),
         strangeIllusion: f.strangeIllusionTimer > 0 ? {
           timer: r2(f.strangeIllusionTimer),
           centerX: Math.round(f.strangeIllusionCenterX),
@@ -21219,7 +23071,13 @@ var GameEngine = class _GameEngine {
         critsLanded: f.critsLanded,
         kills: f.kills,
         skillsUsed: f.skillsUsed,
-        buffs: f.buffs
+        buffs: f.buffs,
+        juggleHitsTaken: f.juggleHitsTaken,
+        jumpsUsed: f.jumpsUsed,
+        dashTimer: r2(f.dashTimer),
+        dropThroughTimer: r2(f.dropThroughTimer),
+        vineAngularVel: r2(f.vineAngularVel ?? 0),
+        wallCooldown: r2(f.wallCooldown)
       };
     });
   }
@@ -21397,6 +23255,14 @@ var GameEngine = class _GameEngine {
     if (nf.hakariPunchFxTimer) out.hakariPunchFxTimer = nf.hakariPunchFxTimer;
     if (nf.hakariKickTimer) out.hakariKickTimer = nf.hakariKickTimer;
     if (nf.hakariJackpotTimer) out.hakariJackpotTimer = nf.hakariJackpotTimer;
+    if (nf.luffyGear4Timer) out.luffyGear4Timer = nf.luffyGear4Timer;
+    if (nf.luffyStretchTimer) out.luffyStretchTimer = nf.luffyStretchTimer;
+    if (nf.luffyStretchTargetX !== void 0) out.luffyStretchTargetX = nf.luffyStretchTargetX;
+    if (nf.luffyStretchTargetY !== void 0) out.luffyStretchTargetY = nf.luffyStretchTargetY;
+    if (nf.luffyGatlingTimer) out.luffyGatlingTimer = nf.luffyGatlingTimer;
+    if (nf.luffyBoltCatchTimer) out.luffyBoltCatchTimer = nf.luffyBoltCatchTimer;
+    if (nf.luffyGiantPunchTimer) out.luffyGiantPunchTimer = nf.luffyGiantPunchTimer;
+    if (nf.luffyWallSlamTimer) out.luffyWallSlamTimer = nf.luffyWallSlamTimer;
     if (nf.strangeIllusion) out.strangeIllusion = nf.strangeIllusion;
     if (nf.activeBeam) out.activeBeam = nf.activeBeam;
     if (nf.copiedSkillName) out.copiedSkillName = nf.copiedSkillName;
@@ -21406,6 +23272,12 @@ var GameEngine = class _GameEngine {
       out.adaptedSkillNames = nf.adaptedSkillNames;
     }
     if (nf.buffs && nf.buffs.length > 0) out.buffs = nf.buffs;
+    if (nf.juggleHitsTaken) out.juggleHitsTaken = nf.juggleHitsTaken;
+    if (nf.jumpsUsed) out.jumpsUsed = nf.jumpsUsed;
+    if (nf.dashTimer) out.dashTimer = nf.dashTimer;
+    if (nf.dropThroughTimer) out.dropThroughTimer = nf.dropThroughTimer;
+    if (nf.vineAngularVel) out.vineAngularVel = nf.vineAngularVel;
+    if (nf.wallCooldown) out.wallCooldown = nf.wallCooldown;
     return out;
   }
   exportNetSnapshot() {
@@ -21476,9 +23348,10 @@ var GameEngine = class _GameEngine {
     this.isMatchOver = snapshot.isMatchOver;
     this.rageCutin = snapshot.rageCutin ? { ...snapshot.rageCutin } : null;
     const nowPerf = performance.now();
+    this.netcode.recordSnapshotArrival(snapshot.tick, nowPerf);
     if (this.lastSnapshotRecvPerf > 0) {
       const deltaSec = (nowPerf - this.lastSnapshotRecvPerf) / 1e3;
-      if (deltaSec >= 0.01 && deltaSec <= 0.15) {
+      if (deltaSec >= 8e-3 && deltaSec <= 0.15) {
         this.snapshotIntervalEma = this.snapshotIntervalEma * 0.8 + deltaSec * 0.2;
       }
     }
@@ -21495,12 +23368,20 @@ var GameEngine = class _GameEngine {
       else this.clockOff += (off - this.clockOff) * 0.02;
       this.snapBuf.push({
         t: snapshot.globalTime,
-        fs: snapshot.fighters.map((n) => ({ x: n.x, y: n.y, vx: n.vx, vy: n.vy, grounded: n.grounded }))
+        fs: snapshot.fighters.map((n) => ({
+          x: n.x,
+          y: n.y,
+          vx: n.vx,
+          vy: n.vy,
+          grounded: n.grounded,
+          juggleHitsTaken: n.juggleHitsTaken ?? 0
+        }))
       });
-      if (this.snapBuf.length > 12) this.snapBuf.shift();
+      if (this.snapBuf.length > 16) this.snapBuf.shift();
     }
     let urgentHudEmit = roundChanged || snapshot.isMatchOver;
     const count = Math.min(snapshot.fighters.length, this.fighters.length);
+    const physicsEnv = this.buildPhysicsEnv();
     for (let i = 0; i < count; i++) {
       const nf = snapshot.fighters[i];
       const f = this.fighters[i];
@@ -21513,23 +23394,25 @@ var GameEngine = class _GameEngine {
       if (nf.comboCount === 0 && prevCombo > 0) {
         this.comboRecorder.markComboEnded(nf.index, snapshot.globalTime);
       }
-      if (nf.damageDealt > prevDmg && (nf.comboCount > prevCombo || nf.damageDealt - prevDmg >= 20)) {
+      const incomingDmgDealt = nf.damageDealt ?? prevDmg;
+      if (incomingDmgDealt > prevDmg && (nf.comboCount > prevCombo || incomingDmgDealt - prevDmg >= 20)) {
         const koScored = snapshot.fighters.some((other) => other.team !== nf.team && other.hp <= 0);
         this.comboRecorder.onHit(
           snapshot.globalTime,
           nf.index,
           nf.id,
-          nf.playerName || f.def.name,
+          nf.playerName || f.playerName || f.def.name,
           opp.playerName || opp.def.name,
           nf.team,
           Math.max(1, nf.comboCount),
-          nf.damageDealt - prevDmg,
+          incomingDmgDealt - prevDmg,
           koScored,
           nf.isRageActive
         );
       }
       const dist = Math.hypot(nf.x - f.x, nf.y - f.y);
       let localKeepsOwnVx = false;
+      let keepPredictedActionAnim = false;
       this.guestFighterTargets[i] = {
         x: nf.x,
         y: nf.y,
@@ -21539,7 +23422,19 @@ var GameEngine = class _GameEngine {
         grounded: nf.grounded
       };
       const localIdx = this.config.localPlayerIndex ?? -1;
+      const ackSeqForFighter = snapshot.ackSeqs?.[i];
       if (i === localIdx && this.config.mode !== "online_spectator") {
+        const serverStunOrFrozen = nf.hp <= 0 || (nf.stunTimer ?? 0) > 0 || (nf.freezeTimer ?? 0) > 0 || (nf.timeStopTimer ?? 0) > 0;
+        const actionRec = this.netcode.reconcilePredictedAction(
+          ackSeqForFighter,
+          nf.animState,
+          Boolean(nf.isBlocking),
+          nf.dashCooldown,
+          nf.skillCooldowns,
+          nf.actionLockTimer,
+          serverStunOrFrozen
+        );
+        keepPredictedActionAnim = actionRec.keepLocalAnim;
         const reconciled = this.netcode.reconcileLocalFighter(
           i,
           f.x,
@@ -21549,23 +23444,24 @@ var GameEngine = class _GameEngine {
           nf.vx,
           nf.vy,
           nf.grounded,
-          snapshot.ackSeqs?.[i],
+          nf.facing,
+          nf.jumpsUsed ?? f.jumpsUsed,
+          ackSeqForFighter,
           f,
-          this.map.groundY,
-          this.map.worldWidth,
-          1,
-          this.localRttMs
+          physicsEnv,
+          this.hitStopTimer > 0
         );
         const predictingLocal = this.roundIntroTimer <= 0 && this.roundEndTimer <= 0 && !this.isMatchOver && nf.hp > 0 && !((nf.stunTimer ?? 0) > 0 || (nf.freezeTimer ?? 0) > 0 || (nf.timeStopTimer ?? 0) > 0 || (nf.rootTimer ?? 0) > 0);
         localKeepsOwnVx = predictingLocal;
-        const cex = reconciled.x - f.x;
-        const cey = reconciled.y - f.y;
-        if (!predictingLocal || Math.hypot(cex, cey) > 90) {
+        if (!predictingLocal || reconciled.hardSnapped) {
           f.x = reconciled.x;
           f.y = reconciled.y;
+          f.vx = reconciled.vx;
+          f.vy = reconciled.vy;
+          f.grounded = reconciled.grounded;
         } else {
-          f.x += cex * 0.2;
-          f.y += cey * 0.2;
+          f.x = reconciled.x;
+          f.y = reconciled.y;
         }
       } else if (dist > 150) {
         f.x = nf.x;
@@ -21582,10 +23478,22 @@ var GameEngine = class _GameEngine {
       f.reviveProgress = nf.reviveProgress ?? 0;
       f.bossPhase = nf.bossPhase ?? (f.def.id === RAID_BOSS_ID ? 1 : f.bossPhase);
       f.isEnraged = Boolean(nf.isEnraged);
-      if (!localKeepsOwnVx) f.vx = nf.vx;
-      f.vy = nf.vy;
-      f.facing = nf.facing;
-      f.grounded = nf.grounded;
+      if (!localKeepsOwnVx) {
+        f.vx = nf.vx;
+        f.vy = nf.vy;
+        f.grounded = nf.grounded;
+      }
+      if (!keepPredictedActionAnim) {
+        f.facing = nf.facing;
+        f.animState = nf.animState;
+        f.animTime = nf.animTime;
+        f.actionLockTimer = nf.actionLockTimer;
+        f.squashX = nf.squashX;
+        f.squashY = nf.squashY;
+        f.isBlocking = Boolean(nf.isBlocking);
+        f.dashCooldown = nf.dashCooldown;
+        f.dashTimer = nf.dashTimer ?? 0;
+      }
       f.hp = nf.hp;
       f.maxHp = nf.maxHp;
       f.delayedHp = nf.delayedHp;
@@ -21594,12 +23502,7 @@ var GameEngine = class _GameEngine {
       f.rageRemaining = nf.rageRemaining;
       f.width = f.def.id === "goku" && f.isRageActive ? 140 : 50;
       f.height = f.def.id === "goku" && f.isRageActive ? 255 : 88;
-      f.animState = nf.animState;
-      f.animTime = nf.animTime;
-      f.actionLockTimer = nf.actionLockTimer;
       f.hitFlashTimer = nf.hitFlashTimer;
-      f.squashX = nf.squashX;
-      f.squashY = nf.squashY;
       f.attackStep = nf.attackStep;
       f.activeHitbox = {
         ...f.activeHitbox,
@@ -21612,11 +23515,11 @@ var GameEngine = class _GameEngine {
         isHeavy: nf.activeHitbox?.isHeavy ?? false
       };
       f.skillCooldowns = [...nf.skillCooldowns];
-      f.skillMaxCooldowns = [...nf.skillMaxCooldowns];
-      f.dashCooldown = nf.dashCooldown;
+      if (nf.skillMaxCooldowns) {
+        f.skillMaxCooldowns = [...nf.skillMaxCooldowns];
+      }
       f.comboCount = nf.comboCount;
       f.comboMultiplier = nf.comboMultiplier;
-      f.isBlocking = Boolean(nf.isBlocking);
       f.invulnTimer = nf.invulnTimer ?? 0;
       f.stunTimer = nf.stunTimer ?? 0;
       f.rootTimer = nf.rootTimer ?? 0;
@@ -21637,8 +23540,10 @@ var GameEngine = class _GameEngine {
       f.megumiShadowTimer = nf.megumiShadowTimer || 0;
       f.attachedVineId = nf.attachedVineId ?? null;
       f.vineAngle = nf.vineAngle || 0;
+      if (nf.vineAngularVel !== void 0) f.vineAngularVel = nf.vineAngularVel;
       f.wallClingSide = nf.wallClingSide ?? 0;
       f.wallStamina = nf.wallStamina ?? 1;
+      if (nf.wallCooldown !== void 0) f.wallCooldown = nf.wallCooldown;
       f.lmsTimer = nf.lmsTimer ?? 0;
       f.chiliTimer = nf.chiliTimer ?? 0;
       f.rollingTimer = nf.rollingTimer ?? 0;
@@ -21662,6 +23567,9 @@ var GameEngine = class _GameEngine {
       f.kashimoOrbTargetX = nf.kashimoOrbTargetX || 0;
       f.kashimoOrbTargetY = nf.kashimoOrbTargetY || 0;
       f.kashimoStormTimer = nf.kashimoStormTimer || 0;
+      if (nf.juggleHitsTaken !== void 0) f.juggleHitsTaken = nf.juggleHitsTaken;
+      if (nf.jumpsUsed !== void 0 && !localKeepsOwnVx) f.jumpsUsed = nf.jumpsUsed;
+      if (nf.dropThroughTimer !== void 0 && !localKeepsOwnVx) f.dropThroughTimer = nf.dropThroughTimer;
       if (nf.modelSwapId !== void 0) f.modelSwapId = nf.modelSwapId ?? null;
       f.ryuHeat = nf.ryuHeat ?? 0;
       f.ryuOverheated = Boolean(nf.ryuOverheated);
@@ -21677,6 +23585,14 @@ var GameEngine = class _GameEngine {
       f.hakariPunchFxTimer = nf.hakariPunchFxTimer ?? 0;
       f.hakariKickTimer = nf.hakariKickTimer ?? 0;
       f.hakariJackpotTimer = nf.hakariJackpotTimer ?? 0;
+      f.luffyGear4Timer = nf.luffyGear4Timer ?? 0;
+      f.luffyStretchTimer = nf.luffyStretchTimer ?? 0;
+      f.luffyStretchTargetX = nf.luffyStretchTargetX ?? 0;
+      f.luffyStretchTargetY = nf.luffyStretchTargetY ?? 0;
+      f.luffyGatlingTimer = nf.luffyGatlingTimer ?? 0;
+      f.luffyBoltCatchTimer = nf.luffyBoltCatchTimer ?? 0;
+      f.luffyGiantPunchTimer = nf.luffyGiantPunchTimer ?? 0;
+      f.luffyWallSlamTimer = nf.luffyWallSlamTimer ?? 0;
       f.strangeIllusionTimer = nf.strangeIllusion?.timer || 0;
       f.strangeIllusionCenterX = nf.strangeIllusion?.centerX || 0;
       f.strangeIllusionCenterY = nf.strangeIllusion?.centerY || 0;
@@ -21695,21 +23611,25 @@ var GameEngine = class _GameEngine {
         aimAngle: nf.activeBeam.aimAngle
       } : null;
       f.copiedSkill = nf.copiedSkillName ? { sourceCharId: opp.def.id, slot: 0, name: nf.copiedSkillName } : null;
-      f.copyableSkills = (nf.copyReadySkills ?? []).map((name, idx) => ({
-        sourceCharId: opp.def.id,
-        slot: idx % 3,
-        name,
-        skillId: name
-      }));
+      if (nf.copyReadySkills !== void 0) {
+        f.copyableSkills = nf.copyReadySkills.map((name, idx) => ({
+          sourceCharId: opp.def.id,
+          slot: idx % 3,
+          name,
+          skillId: name
+        }));
+      }
       f.copyLockedThisRound = Boolean(nf.copyLockedThisRound);
-      f.adaptedSkills = new Set(nf.adaptedSkillNames ?? []);
-      f.roundsWon = nf.roundsWon;
-      f.damageDealt = nf.damageDealt;
-      f.maxCombo = nf.maxCombo;
-      f.critsLanded = nf.critsLanded;
-      f.kills = nf.kills;
-      f.skillsUsed = nf.skillsUsed;
-      f.buffs = nf.buffs ?? [];
+      if (nf.adaptedSkillNames !== void 0) {
+        f.adaptedSkills = new Set(nf.adaptedSkillNames);
+      }
+      if (nf.roundsWon !== void 0) f.roundsWon = nf.roundsWon;
+      if (nf.damageDealt !== void 0) f.damageDealt = nf.damageDealt;
+      if (nf.maxCombo !== void 0) f.maxCombo = nf.maxCombo;
+      if (nf.critsLanded !== void 0) f.critsLanded = nf.critsLanded;
+      if (nf.kills !== void 0) f.kills = nf.kills;
+      if (nf.skillsUsed !== void 0) f.skillsUsed = nf.skillsUsed;
+      if (nf.buffs !== void 0) f.buffs = nf.buffs;
     }
     const prevProjPos = /* @__PURE__ */ new Map();
     for (const pr of this.pool.projectiles) {
@@ -21790,8 +23710,10 @@ var GameEngine = class _GameEngine {
         squashY: nm.squashY ?? 1
       };
     });
-    if (Array.isArray(snapshot.brokenPlatforms)) {
-      this.platformBrokenTimers = snapshot.brokenPlatforms;
+    if (Array.isArray(snapshot.brokenPlatforms) && snapshot.brokenPlatforms.length > 0) {
+      this.platformBrokenTimers = snapshot.brokenPlatforms.map((t) => t > 0.01 ? t : 0);
+    } else if (this.platformBrokenTimers.some((t) => t > 0)) {
+      this.platformBrokenTimers = this.map.platforms.map(() => 0);
     }
     if (Array.isArray(snapshot.vineAngles)) {
       this.vineStates = snapshot.vineAngles.map((a) => ({ angle: a, angularVel: 0 }));
@@ -21909,6 +23831,41 @@ var GameEngine = class _GameEngine {
       this.emitHud();
     }
   }
+  applyNetMeta(meta) {
+    if (!this.isOnlineGuest || !meta || !Array.isArray(meta.fighters)) return;
+    for (const fm of meta.fighters) {
+      const f = this.fighters[fm.index];
+      if (!f) continue;
+      if (fm.playerName !== void 0) f.playerName = fm.playerName;
+      if (fm.skinId !== void 0) {
+        f.skinId = fm.skinId ?? null;
+        f.skinDef = fm.skinId ? getSkinById(fm.skinId) : null;
+      }
+      if (fm.modelSwapId !== void 0) f.modelSwapId = fm.modelSwapId ?? null;
+      if (fm.skillMaxCooldowns) {
+        f.skillMaxCooldowns = [...fm.skillMaxCooldowns];
+      }
+      if (fm.copyReadySkills !== void 0) {
+        const opp = this.getNearestEnemy(f);
+        f.copyableSkills = fm.copyReadySkills.map((name, idx) => ({
+          sourceCharId: opp.def.id,
+          slot: idx % 3,
+          name,
+          skillId: name
+        }));
+      }
+      if (fm.adaptedSkillNames !== void 0) {
+        f.adaptedSkills = new Set(fm.adaptedSkillNames);
+      }
+      if (fm.buffs !== void 0) f.buffs = fm.buffs;
+      f.roundsWon = fm.roundsWon;
+      f.damageDealt = fm.damageDealt;
+      f.maxCombo = fm.maxCombo;
+      f.critsLanded = fm.critsLanded;
+      f.kills = fm.kills;
+      f.skillsUsed = fm.skillsUsed;
+    }
+  }
   updateOnlineGuest(dt) {
     this.globalTime += dt;
     this.screenFlashAlpha = Math.max(0, this.screenFlashAlpha - dt * 2.4);
@@ -21934,17 +23891,60 @@ var GameEngine = class _GameEngine {
     this.netcode.decayVisualOffsets(dt);
     const localIdx = this.config.localPlayerIndex ?? -1;
     const isPlayingGuest = this.config.mode !== "online_spectator" && localIdx >= 0 && localIdx < this.fighters.length && this.roundIntroTimer <= 0 && this.roundEndTimer <= 0 && !this.isMatchOver;
+    const nowPerf = performance.now();
     if (isPlayingGuest) {
       const localFighter = this.fighters[localIdx];
       const localInp = this.input.getPlayerInput(0);
       const flags = extractInputFlags(localInp);
-      this.netcode.recordLocalInput(this.lastLocalInputSeq, dt, flags, localFighter.facing);
-      this.netcode.predictLocalFighter(localFighter, flags, dt, this.map.groundY, this.map.worldWidth, 1);
+      const nextSeq = ++this.lastLocalInputSeq;
+      this.netcode.recordLocalInput(
+        nextSeq,
+        dt,
+        flags,
+        localInp.justPressed.up,
+        localFighter.facing,
+        this.globalTime
+      );
+      if (this.onLocalInputTick) {
+        let changed = this.prevExportedActions === null || localInp.doubleTapDashDir !== 0;
+        if (!changed && this.prevExportedActions) {
+          for (const k of Object.keys(flags)) {
+            if (flags[k] !== this.prevExportedActions[k]) {
+              changed = true;
+              break;
+            }
+          }
+        }
+        if (changed || nowPerf - this.lastInputEmitPerf >= 18) {
+          this.prevExportedActions = { ...flags };
+          this.lastInputEmitPerf = nowPerf;
+          this.onLocalInputTick(nextSeq, flags, localInp.doubleTapDashDir, !changed);
+        }
+      }
+      const actionFeedback = this.netcode.predictLocalAction(
+        localFighter,
+        nextSeq,
+        localInp.justPressed,
+        flags,
+        localInp.doubleTapDashDir
+      );
+      if (actionFeedback) {
+        if (actionFeedback.sfx === "dash") soundEngine.playSfx("dash");
+        else if (actionFeedback.sfx === "punch") soundEngine.playSfx("punch");
+        else if (actionFeedback.sfx === "click") soundEngine.playSfx("click");
+        else soundEngine.playSfx("slash");
+      }
+      this.netcode.predictLocalFighter(
+        localFighter,
+        flags,
+        localInp.justPressed.up,
+        dt,
+        this.buildPhysicsEnv()
+      );
     }
-    const nowPerf = performance.now();
-    const posAlpha = 1 - Math.exp(-46 * dt);
-    const maxExtrap = Math.min(0.085, Math.max(0.045, this.snapshotIntervalEma * 1.75));
-    const interpDelay = Math.min(0.15, Math.max(0.075, this.snapshotIntervalEma * 2.5));
+    const posAlpha = 1 - Math.exp(-38 * dt);
+    const maxExtrap = this.netcode.getMaxExtrapSec();
+    const interpDelay = this.netcode.getInterpDelaySec();
     const buf = this.snapBuf;
     let ia = -1;
     let interpU = 0;
@@ -21955,7 +23955,7 @@ var GameEngine = class _GameEngine {
       const lastT = buf[buf.length - 1].t;
       if (renderT >= lastT) {
         ia = buf.length - 1;
-        beyondLast = Math.min(0.05, renderT - lastT);
+        beyondLast = Math.min(maxExtrap, renderT - lastT);
         interpOk = true;
       } else if (renderT >= buf[0].t) {
         for (let k = buf.length - 2; k >= 0; k--) {
@@ -21969,7 +23969,8 @@ var GameEngine = class _GameEngine {
         }
       }
     }
-    const smoothA = 1 - Math.exp(-40 * dt);
+    const smoothA = 1 - Math.exp(-36 * dt);
+    const dampedExtrapT = beyondLast > 0 ? (1 - Math.exp(-8.5 * beyondLast)) / 8.5 : 0;
     for (let i = 0; i < this.fighters.length; i++) {
       const f = this.fighters[i];
       const tgt = this.guestFighterTargets[i];
@@ -21981,8 +23982,12 @@ var GameEngine = class _GameEngine {
             let tx;
             let ty;
             if (ia + 1 >= buf.length) {
-              tx = A.x + A.vx * beyondLast;
-              ty = A.grounded && A.vy >= 0 ? A.y : Math.min(this.map.groundY, A.y + A.vy * beyondLast);
+              const grav = computeFighterGravity(f.def.id, this.map.gravityScale, A.juggleHitsTaken);
+              tx = A.x + A.vx * dampedExtrapT;
+              ty = A.grounded && A.vy >= 0 ? A.y : Math.min(
+                this.map.groundY,
+                A.y + A.vy * dampedExtrapT + 0.5 * grav * dampedExtrapT * dampedExtrapT
+              );
             } else if (Math.hypot(B.x - A.x, B.y - A.y) > 200) {
               tx = interpU > 0.5 ? B.x : A.x;
               ty = interpU > 0.5 ? B.y : A.y;
@@ -21990,7 +23995,7 @@ var GameEngine = class _GameEngine {
               tx = A.x + (B.x - A.x) * interpU;
               ty = A.y + (B.y - A.y) * interpU;
             }
-            tx = Math.max(25, Math.min(this.map.worldWidth - 25, tx));
+            tx = Math.max(42, Math.min(this.map.worldWidth - 42, tx));
             if (Math.hypot(tx - f.x, ty - f.y) > 150) {
               f.x = tx;
               f.y = ty;
@@ -22000,11 +24005,13 @@ var GameEngine = class _GameEngine {
             }
           }
         } else {
-          const extrapSec = Math.min(maxExtrap, Math.max(0, (nowPerf - tgt.receivedAt) / 1e3));
-          const targetX = Math.max(25, Math.min(this.map.worldWidth - 25, tgt.x + tgt.vx * extrapSec));
+          const rawExtrap = Math.min(maxExtrap, Math.max(0, (nowPerf - tgt.receivedAt) / 1e3));
+          const extrapSec = (1 - Math.exp(-8.5 * rawExtrap)) / 8.5;
+          const grav = computeFighterGravity(f.def.id, this.map.gravityScale, f.juggleHitsTaken);
+          const targetX = Math.max(42, Math.min(this.map.worldWidth - 42, tgt.x + tgt.vx * extrapSec));
           const targetY = tgt.grounded && tgt.vy >= 0 ? tgt.y : Math.min(
             this.map.groundY,
-            tgt.y + tgt.vy * extrapSec + 550 * extrapSec * extrapSec
+            tgt.y + tgt.vy * extrapSec + 0.5 * grav * extrapSec * extrapSec
           );
           f.x += (targetX - f.x) * posAlpha;
           f.y += (targetY - f.y) * posAlpha;
@@ -22554,6 +24561,10 @@ var GameEngine = class _GameEngine {
     f.hakariClampTimer = Math.max(0, f.hakariClampTimer - dt);
     if (f.hakariClampTimer <= 0) f.hakariClampBehindDir = 0;
     f.hakariPunchFxTimer = Math.max(0, f.hakariPunchFxTimer - dt);
+    f.luffyGear4Timer = Math.max(0, f.luffyGear4Timer - dt);
+    f.luffyStretchTimer = Math.max(0, f.luffyStretchTimer - dt);
+    f.luffyGiantPunchTimer = Math.max(0, f.luffyGiantPunchTimer - dt);
+    f.luffyWallSlamTimer = Math.max(0, f.luffyWallSlamTimer - dt);
     f.binhReflectCooldown = Math.max(0, f.binhReflectCooldown - dt);
     if (f.def.id === "banana_guy") {
       if (f.bananaBodyMissing && f.skillCooldowns[0] <= 0) {
@@ -22582,7 +24593,7 @@ var GameEngine = class _GameEngine {
     }
     if (f.hp > 0 && !f.isDowned && f.hp < f.maxHp && f.timeStopTimer <= 0) {
       const baseRegen = f.def.id === RAID_BOSS_ID ? 15 : this.isBossFight && f.team === 0 ? 30 : 1;
-      this.applyHeal(f, dt * (baseRegen + f.hpRegenPerSec));
+      this.applyHeal(f, dt * (baseRegen + f.hpRegenPerSec) * (f.regenBoostMult || 1));
     }
     if (f.kashimoOrbTimer > 0 && f.hp > 0 && f.timeStopTimer <= 0) {
       f.kashimoOrbTimer = Math.max(0, f.kashimoOrbTimer - dt);
@@ -22958,6 +24969,112 @@ var GameEngine = class _GameEngine {
       if (f.hakariKickTimer <= 0) {
         f.hakariKickStep = 0;
         f.hakariKickTargetIdx = -1;
+      }
+    }
+    if (f.luffyGatlingTimer > 0 && f.hp > 0) {
+      f.luffyGatlingTimer = Math.max(0, f.luffyGatlingTimer - dt);
+      f.actionLockTimer = Math.max(f.actionLockTimer, f.luffyGatlingTimer);
+      const target = this.fighters[f.luffyGatlingTargetIdx];
+      const elapsed = 0.56 - f.luffyGatlingTimer;
+      const desiredTicks = Math.min(5, Math.floor(elapsed / 0.1) + 1);
+      while (f.luffyGatlingTicks < desiredTicks && target && target.hp > 0) {
+        f.luffyGatlingTicks += 1;
+        const isLast = f.luffyGatlingTicks >= 5;
+        f.facing = target.x >= f.x ? 1 : -1;
+        const mult = f.baseDamage / 48;
+        this.pool.spawnBurst(
+          target.x - f.facing * 12,
+          target.y - 46 + (Math.random() - 0.5) * 28,
+          isLast ? 14 : 6,
+          isLast ? "#FACC15" : "#EF4444",
+          70,
+          240,
+          3,
+          7,
+          0.24,
+          this.settings.graphicsQuality,
+          "spark",
+          0
+        );
+        this.playSfx(isLast ? "heavy" : "punch");
+        this.applyDamage(
+          f,
+          target,
+          (isLast ? 34 : 21) * mult,
+          "luffy_gatling_blitz",
+          "physical",
+          isLast ? f.facing * 680 : f.facing * 90,
+          isLast ? -280 : -40,
+          isLast,
+          isLast ? 0.75 : 0.28,
+          true,
+          false,
+          f.luffyGatlingCastId
+        );
+      }
+      if (f.luffyGatlingTimer <= 0) {
+        f.luffyGatlingTicks = 0;
+        f.luffyGatlingTargetIdx = -1;
+      }
+    }
+    if (f.luffyBoltCatchTimer > 0 && f.hp > 0) {
+      f.luffyBoltCatchTimer = Math.max(0, f.luffyBoltCatchTimer - dt);
+      f.actionLockTimer = Math.max(f.actionLockTimer, f.luffyBoltCatchTimer);
+      if (f.luffyBoltCatchTimer > 0.25 && f.vy > 0) {
+        f.vy = 0;
+        f.vx = 0;
+      }
+      if (f.luffyBoltStep === 0 && f.luffyBoltCatchTimer <= 0.5) {
+        f.luffyBoltStep = 1;
+        this.playSfx("thunder");
+        this.triggerShake(10, 0.24);
+        this.triggerFlash("#FEF08A", 0.16);
+        this.pool.spawnBurst(f.x, f.y - 68, 22, "#FEF08A", 90, 290, 4, 9, 0.42, this.settings.graphicsQuality, "spark", 0);
+        this.pool.spawnFloatingText(f.x, f.y - 122, "B\u1EAET TR\u1ECCN S\u1EA4M S\xC9T!", "#FEF08A", true, 1.24);
+      }
+      if (f.luffyBoltStep === 1 && f.luffyBoltCatchTimer <= 0.25) {
+        f.luffyBoltStep = 2;
+        const target = this.fighters[f.luffyBoltTargetIdx] || this.getEnemies(f, true).sort((a, b) => Math.abs(a.x - f.x) - Math.abs(b.x - f.x))[0];
+        this.playSfx("electric");
+        this.triggerShake(8, 0.18);
+        this.pool.spawnBurst(f.x, f.y - 54, 14, "#FFFFFF", 80, 260, 3, 7, 0.3, this.settings.graphicsQuality, "spark", 0);
+        this.pool.spawnFloatingText(f.x, f.y - 118, "N\xC9M S\xC9T!", "#FDE047", true, 1.2);
+        const startX = f.x;
+        const startY = f.y - 54;
+        const tx = target ? target.x : f.x + f.facing * 520;
+        const ty = target ? target.y - 46 : startY;
+        const angle = Math.atan2(ty - startY, tx - startX);
+        const spd = 1120;
+        f.facing = tx >= f.x ? 1 : -1;
+        this.pool.spawnProjectile({
+          id: this.nextUid("luffy_bolt"),
+          ownerIndex: f.index,
+          skillId: "luffy_bajrang_bolt",
+          castId: f.luffyBoltCastId || ++this.skillCastSeq,
+          element: "electric",
+          x: startX,
+          y: startY,
+          vx: Math.cos(angle) * spd,
+          vy: Math.sin(angle) * spd,
+          radius: 20,
+          damage: 152 * (f.baseDamage / 48),
+          knockbackX: f.facing * 520,
+          knockbackY: -260,
+          life: 1.5,
+          maxLife: 1.5,
+          color: "#FEF08A",
+          kind: "lightning_bolt",
+          gravity: 0,
+          bounces: 0,
+          piercing: false,
+          angle,
+          stunDuration: 0.9,
+          guardBreak: true
+        });
+      }
+      if (f.luffyBoltCatchTimer <= 0) {
+        f.luffyBoltStep = 0;
+        f.luffyBoltTargetIdx = -1;
       }
     }
     if (f.def.id === "ryu") {
@@ -23706,15 +25823,8 @@ var GameEngine = class _GameEngine {
     }
     f.isBlocking = inp.block && f.rootTimer <= 0 && f.actionLockTimer <= 0 && f.rollingTimer <= 0 && f.milkCharge === 0;
     const canMove = f.actionLockTimer <= 0 && f.rootTimer <= 0 && f.rollingTimer <= 0 && !f.isBlocking && !f.activeBeam;
-    let moveSpeed = f.baseSpeed;
-    if (f.slowTimer > 0) moveSpeed *= 0.58;
-    if (f.isRageActive) moveSpeed *= f.def.id === "gojo" ? 2 : f.def.id === "megumi" ? 1.1 : 1.15;
-    if (f.def.id === "goat" && f.hp <= f.maxHp * 0.7) moveSpeed *= 1.1;
-    if (f.def.id === "kensei" && f.hp > 0 && f.hp < f.maxHp * 0.4) moveSpeed *= 1.15;
-    if (f.chiliTimer > 0) moveSpeed *= 1.15;
-    if (f.milkCharge > 0) moveSpeed *= 0.72;
-    const weatherMeta = WEATHER_CATALOG[this.weather];
-    const slipFactor = this.config.weatherEffectsEnabled ? weatherMeta.frictionMultiplier : 1;
+    const moveSpeed = computeFighterMoveSpeed(f);
+    const slipFactor = computeSlipFactor(this.weather, this.config.weatherEffectsEnabled);
     if (this.map.vines && this.map.vines.length > 0 && f.flyTimer <= 0) {
       if (f.attachedVineId) {
         const vIdx = this.map.vines.findIndex((v) => v.id === f.attachedVineId);
@@ -24036,14 +26146,12 @@ var GameEngine = class _GameEngine {
     if (!Number.isFinite(f.vx)) f.vx = 0;
     if (!Number.isFinite(f.vy)) f.vy = 0;
     if (!Number.isFinite(f.hp)) f.hp = f.maxHp;
-    const baseGrav = f.def.id === "graviton" ? 1280 : 1650;
-    const juggleGravBoost = 1 + f.juggleHitsTaken * 0.08;
-    const grav = baseGrav * this.map.gravityScale * juggleGravBoost;
+    const grav = computeFighterGravity(f.def.id, this.map.gravityScale, f.juggleHitsTaken);
     if (f.flyTimer <= 0) {
       f.vy += grav * dt;
     }
     if (!f.grounded && this.config.weatherEffectsEnabled && f.flyTimer <= 0) {
-      f.vx += WEATHER_CATALOG[this.weather].windForceX * 0.35 * dt;
+      f.vx += computeAirWindForceX(this.weather, this.config.weatherEffectsEnabled) * dt;
     }
     const prevGlobalTime = Math.max(0, this.globalTime - dt);
     if (f.grounded && f.y < this.map.groundY - 4) {
@@ -27319,6 +29427,178 @@ var GameEngine = class _GameEngine {
         }
         break;
       }
+      // 27. LUFFY (Monkey D. Luffy · Rubber / Gear 4 / Gear 5)
+      case "luffy": {
+        const dmgMult = extraMult * (f.baseDamage / 48);
+        const nearestEnemy = this.getEnemies(f, true).filter((e) => e.hp > 0 && e.megumiShadowTimer <= 0).sort((a, b) => Math.abs(a.x - f.x) - Math.abs(b.x - f.x))[0];
+        if (slot === 0) {
+          if (f.isRageActive) {
+            f.skillCooldowns[0] = 5.2 * f.cdrFactor;
+            f.luffyBoltCatchTimer = 1.5;
+            f.luffyBoltStep = 0;
+            f.luffyBoltTargetIdx = nearestEnemy ? nearestEnemy.index : -1;
+            f.luffyBoltCastId = castId;
+            f.actionLockTimer = 1.5;
+            f.vy = -640;
+            f.vx = 0;
+            f.grounded = false;
+            this.playSfx("jump");
+            this.pool.spawnFloatingText(f.x, f.y - 118, "GOMU NO KAMINARI!", "#FEF08A", true, 1.2);
+          } else {
+            f.skillCooldowns[0] = 5.4 * f.cdrFactor;
+            f.actionLockTimer = 0.34;
+            this.playSfx("dash");
+            if (nearestEnemy) {
+              f.facing = nearestEnemy.x >= f.x ? 1 : -1;
+              f.luffyStretchTimer = 0.38;
+              f.luffyStretchTargetX = nearestEnemy.x;
+              f.luffyStretchTargetY = nearestEnemy.y - 46;
+              const destX = Math.max(
+                48,
+                Math.min(this.map.worldWidth - 48, nearestEnemy.x - f.facing * 42)
+              );
+              this.pool.spawnBurst(f.x, f.y - 46, 12, "#EF4444", 60, 210, 3, 7, 0.28, this.settings.graphicsQuality, "spark", 0);
+              f.x = destX;
+              f.y = nearestEnemy.y;
+              f.vx = f.facing * 180;
+              this.triggerShake(8, 0.2);
+              this.playSfx("heavy");
+              this.pool.spawnFloatingText(nearestEnemy.x, nearestEnemy.y - 112, "GOMU ROCKET!", "#EF4444", true, 1.15);
+              this.applyDamage(
+                f,
+                nearestEnemy,
+                96 * dmgMult,
+                "luffy_gomu_rocket",
+                "physical",
+                f.facing * 420,
+                -220,
+                false,
+                0.95,
+                true,
+                false,
+                castId
+              );
+            } else {
+              f.luffyStretchTimer = 0.3;
+              f.luffyStretchTargetX = Math.max(48, Math.min(this.map.worldWidth - 48, f.x + f.facing * 320));
+              f.luffyStretchTargetY = f.y - 46;
+              f.vx = f.facing * 520;
+              this.pool.spawnFloatingText(f.x, f.y - 102, "GOMU ROCKET!", "#EF4444", false, 1);
+            }
+          }
+        } else if (slot === 1) {
+          if (f.isRageActive) {
+            f.skillCooldowns[1] = 5.8 * f.cdrFactor;
+            f.luffyGiantPunchTimer = 0.44;
+            f.actionLockTimer = 0.36;
+            if (nearestEnemy && Math.abs(nearestEnemy.x - f.x) < 620) {
+              f.facing = nearestEnemy.x >= f.x ? 1 : -1;
+            }
+            f.vx = f.facing * 760;
+            this.playSfx("heavy");
+            this.triggerShake(11, 0.26);
+            this.pool.spawnBurst(f.x + f.facing * 58, f.y - 48, 22, "#FACC15", 90, 290, 4, 9, 0.38, this.settings.graphicsQuality, "spark", 0);
+            this.pool.spawnFloatingText(f.x, f.y - 122, "BAJRANG PUNCH!", "#FEF08A", true, 1.28);
+            f.activeHitbox = {
+              active: true,
+              offsetX: f.facing * 92,
+              offsetY: -50,
+              w: 165,
+              h: 112,
+              damage: 165 * dmgMult,
+              knockbackX: f.facing * 740,
+              knockbackY: -290,
+              isLauncher: true,
+              isHeavy: true,
+              skillId: "luffy_giant_punch",
+              element: "physical",
+              hitDelivered: false,
+              stunDuration: 0.9,
+              guardBreak: true,
+              castId
+            };
+          } else {
+            f.skillCooldowns[1] = 6.2 * f.cdrFactor;
+            this.playSfx("dash");
+            if (nearestEnemy) {
+              const behindDir = nearestEnemy.facing === 1 ? -1 : 1;
+              const destX = Math.max(
+                52,
+                Math.min(this.map.worldWidth - 52, nearestEnemy.x + behindDir * 54)
+              );
+              this.pool.spawnBurst(f.x, f.y - 46, 10, "#F59E0B", 50, 180, 3, 6, 0.24, this.settings.graphicsQuality, "smoke", 0);
+              f.x = destX;
+              f.y = nearestEnemy.y;
+              f.facing = nearestEnemy.x >= f.x ? 1 : -1;
+              f.vx = 0;
+              f.luffyGatlingTimer = 0.56;
+              f.luffyGatlingTicks = 0;
+              f.luffyGatlingTargetIdx = nearestEnemy.index;
+              f.luffyGatlingCastId = castId;
+              f.actionLockTimer = 0.56;
+              this.pool.spawnFloatingText(f.x, f.y - 114, "JET GATLING!", "#F59E0B", true, 1.18);
+            } else {
+              f.vx = f.facing * 560;
+              f.actionLockTimer = 0.24;
+              this.pool.spawnFloatingText(f.x, f.y - 102, "JET GATLING!", "#F59E0B", false, 1);
+            }
+          }
+        } else {
+          if (f.isRageActive) {
+            f.skillCooldowns[2] = 7.2 * f.cdrFactor;
+            f.luffyWallSlamTimer = 0.42;
+            f.actionLockTimer = 0.34;
+            this.playSfx("dash");
+            if (nearestEnemy) {
+              const sideDir = f.x <= nearestEnemy.x ? -1 : 1;
+              f.x = Math.max(52, Math.min(this.map.worldWidth - 52, nearestEnemy.x + sideDir * 44));
+              f.y = nearestEnemy.y;
+              f.facing = nearestEnemy.x >= f.x ? 1 : -1;
+              const wallDir = nearestEnemy.x < this.map.worldWidth * 0.5 ? -1 : 1;
+              const wasBlocking = nearestEnemy.isBlocking;
+              const prevHp = nearestEnemy.hp;
+              this.applyDamage(
+                f,
+                nearestEnemy,
+                148 * dmgMult,
+                "luffy_wall_slam",
+                "physical",
+                wallDir * 980,
+                -240,
+                false,
+                1.15,
+                false,
+                // Blockable per spec!
+                false,
+                castId
+              );
+              if (!wasBlocking && nearestEnemy.hp <= prevHp && nearestEnemy.hp > 0) {
+                const wallX = wallDir === -1 ? 58 : this.map.worldWidth - 58;
+                nearestEnemy.x = wallX;
+                nearestEnemy.vx = -wallDir * 240;
+                this.triggerShake(12, 0.28);
+                this.playSfx("heavy");
+                this.pool.spawnBurst(wallX, nearestEnemy.y - 48, 22, "#F8FAFC", 90, 290, 4, 8, 0.42, this.settings.graphicsQuality, "shard", 180);
+                this.pool.spawnFloatingText(wallX, nearestEnemy.y - 118, "\u0110\u1EACP T\u01AF\u1EDCNG!", "#FACC15", true, 1.24);
+              } else if (wasBlocking) {
+                this.pool.spawnFloatingText(nearestEnemy.x, nearestEnemy.y - 112, "\u0110\xC3 BLOCK!", "#38BDF8", true, 1.1);
+              }
+            } else {
+              this.pool.spawnFloatingText(f.x, f.y - 102, "TR\u01AF\u1EE2T T\xD3M!", "#94A3B8", false, 0.95);
+            }
+          } else {
+            f.skillCooldowns[2] = 14 * f.cdrFactor;
+            f.luffyGear4Timer = 10;
+            f.actionLockTimer = 0.28;
+            this.playSfx("rage");
+            this.triggerShake(8, 0.24);
+            this.triggerFlash("#DC2626", 0.18);
+            this.pool.spawnBurst(f.x, f.y - 48, 26, "#EF4444", 80, 280, 4, 8, 0.5, this.settings.graphicsQuality, "smoke", -40);
+            this.pool.spawnFloatingText(f.x, f.y - 122, "GEAR 4: BOUNDMAN! (10s)", "#F43F5E", true, 1.28);
+          }
+        }
+        break;
+      }
     }
   }
   readRyuState(f) {
@@ -28480,6 +30760,9 @@ var GameEngine = class _GameEngine {
     if (attacker.def.id === "doraemon" && attacker.hp < attacker.maxHp * 0.25 && skillId !== "basic") {
       dmg *= 1.5;
     }
+    if (attacker.luffyGear4Timer > 0 && skillId === "basic") {
+      dmg *= 1.55;
+    }
     const tanjiroPassiveActive = attacker.def.id === "kensei" && attacker.hp > 0 && attacker.hp < attacker.maxHp * 0.4;
     if (tanjiroPassiveActive) {
       dmg *= 1.22;
@@ -28527,6 +30810,21 @@ var GameEngine = class _GameEngine {
     dmg *= defMitigation;
     if (defender.def.id === "sukuna" && defender.isRageActive) {
       dmg *= 1.15;
+    }
+    if (defender.def.id === "luffy" && attacker.index !== defender.index) {
+      const isElectricOrBomb = element === "electric" || /bomb|boom|nuke|grenade|mine|c4|explod|missile|rocket|lightning|thunder|volt|bolt/i.test(skillId) || attacker.def.id === "boomer" && skillId !== "basic";
+      if (isElectricOrBomb) {
+        const resistMult = defender.isRageActive ? 0.1 : 0.2;
+        dmg *= resistMult;
+        this.pool.spawnFloatingText(
+          defender.x,
+          defender.y - 108,
+          defender.isRageActive ? "GEAR 5 KH\xC1NG 90%!" : "CAO SU KH\xC1NG 80%!",
+          defender.isRageActive ? "#FEF08A" : "#FB7185",
+          true,
+          0.98
+        );
+      }
     }
     if (defender.greenBananaTimer > 0) {
       dmg *= 0.3;
@@ -30127,7 +32425,8 @@ var GameEngine = class _GameEngine {
               }
               const metalMult = f.def.isMetallic ? 1.35 : 1;
               const defMit = 100 / (100 + Math.max(0, f.tankerTimer > 0 ? f.baseDefense * 1.5 : f.baseDefense));
-              const dmg = Math.max(1, Math.round(z.damagePerTick * metalMult * defMit));
+              const luffyMult = f.def.id === "luffy" ? f.isRageActive ? 0.1 : 0.2 : 1;
+              const dmg = Math.max(1, Math.round(z.damagePerTick * metalMult * defMit * luffyMult));
               f.hp = Math.max(0, f.hp - dmg);
               f.lastHitTakenTime = this.globalTime;
               if (f.def.id !== "steve") {
@@ -30660,6 +32959,20 @@ var GameEngine = class _GameEngine {
       f.hakariKickTargetIdx = -1;
       f.hakariKickCastId = 0;
       f.hakariJackpotTimer = 0;
+      f.luffyGear4Timer = 0;
+      f.luffyStretchTimer = 0;
+      f.luffyStretchTargetX = 0;
+      f.luffyStretchTargetY = 0;
+      f.luffyGatlingTimer = 0;
+      f.luffyGatlingTicks = 0;
+      f.luffyGatlingTargetIdx = -1;
+      f.luffyGatlingCastId = 0;
+      f.luffyBoltCatchTimer = 0;
+      f.luffyBoltStep = 0;
+      f.luffyBoltTargetIdx = -1;
+      f.luffyBoltCastId = 0;
+      f.luffyGiantPunchTimer = 0;
+      f.luffyWallSlamTimer = 0;
     }
     this.raidBlessingCooldown = 9;
     this.resetStageHazards();
@@ -30933,6 +33246,16 @@ var GameEngine = class _GameEngine {
         remaining: f.hakariJackpotTimer,
         duration: HAKARI_CONSTANTS.JACKPOT_DURATION_SEC,
         color: "#86EFAC"
+      });
+    }
+    if (f.luffyGear4Timer > 0) {
+      f.buffs.push({
+        id: "luffy_gear4",
+        name: "Gear 4 (+35% T\u1ED1c / +55% \u0110\xE1nh)",
+        type: "buff",
+        remaining: f.luffyGear4Timer,
+        duration: 10,
+        color: "#EF4444"
       });
     }
     if (f.megumiShadowTimer > 0) {
@@ -32274,6 +34597,19 @@ var GameEngine = class _GameEngine {
   }
   render() {
     if (!this.ctx || !this.canvas || !this.renderer) return;
+    let savedPositions = null;
+    if (this.isOnlineGuest) {
+      for (let i = 0; i < this.fighters.length; i++) {
+        const off = this.netcode.getOffset(i);
+        if (off.dx !== 0 || off.dy !== 0) {
+          if (!savedPositions) savedPositions = [];
+          const f = this.fighters[i];
+          savedPositions.push({ idx: i, x: f.x, y: f.y });
+          f.x += off.dx;
+          f.y += off.dy;
+        }
+      }
+    }
     this.renderer.renderBattle(
       this.ctx,
       this.canvas.width,
@@ -32299,12 +34635,269 @@ var GameEngine = class _GameEngine {
       this.finisherFx,
       this.config.mode === "practice" && this.trainingOptions.showHitboxes
     );
+    if (savedPositions) {
+      for (const s of savedPositions) {
+        this.fighters[s.idx].x = s.x;
+        this.fighters[s.idx].y = s.y;
+      }
+    }
   }
 };
 
+// src/game/systems/netCodec.ts
+var CONTROL_ACTION_ORDER = [
+  "up",
+  "down",
+  "left",
+  "right",
+  "attack",
+  "skill1",
+  "skill2",
+  "skill3",
+  "block",
+  "dash",
+  "rage"
+];
+var WIRE_MAGIC_0 = 70;
+var WIRE_MAGIC_1 = 82;
+var WIRE_VERSION = 1;
+var KIND_INPUT = 1;
+var KIND_SNAPSHOT = 2;
+var textEncoder = new TextEncoder();
+var textDecoder = new TextDecoder();
+function decodeInputPacketBinary(raw) {
+  let bytes = null;
+  if (raw instanceof Uint8Array) {
+    bytes = raw;
+  } else if (raw instanceof ArrayBuffer) {
+    bytes = new Uint8Array(raw);
+  } else if (ArrayBuffer.isView(raw)) {
+    bytes = new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+  }
+  if (!bytes || bytes.byteLength < 10) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (view.getUint8(0) !== WIRE_MAGIC_0 || view.getUint8(1) !== WIRE_MAGIC_1) {
+    return null;
+  }
+  const vk = view.getUint8(2);
+  if (vk >> 4 !== WIRE_VERSION || (vk & 15) !== KIND_INPUT) return null;
+  const seq = view.getUint32(3, true);
+  const mask = view.getUint16(7, true);
+  const meta = view.getUint8(9);
+  const actions = {};
+  for (let i = 0; i < CONTROL_ACTION_ORDER.length; i++) {
+    actions[CONTROL_ACTION_ORDER[i]] = Boolean(mask & 1 << i);
+  }
+  const isHeartbeat = Boolean(mask & 1 << 15);
+  const fIdx = meta & 15;
+  const dtdBits = meta >> 4 & 3;
+  const doubleTapDashDir = dtdBits === 1 ? -1 : dtdBits === 2 ? 1 : 0;
+  return {
+    seq,
+    actions,
+    doubleTapDashDir,
+    fighterIndex: fIdx,
+    isHeartbeat
+  };
+}
+function stripFighterForStateDelta(nf) {
+  const out = {
+    index: nf.index,
+    team: nf.team,
+    id: nf.id,
+    x: nf.x,
+    y: nf.y,
+    vx: nf.vx,
+    vy: nf.vy,
+    facing: nf.facing,
+    grounded: nf.grounded,
+    hp: nf.hp,
+    maxHp: nf.maxHp,
+    delayedHp: nf.delayedHp,
+    rage: nf.rage,
+    isRageActive: nf.isRageActive,
+    rageRemaining: nf.rageRemaining,
+    animState: nf.animState,
+    animTime: nf.animTime,
+    actionLockTimer: nf.actionLockTimer,
+    hitFlashTimer: nf.hitFlashTimer,
+    squashX: nf.squashX,
+    squashY: nf.squashY,
+    attackStep: nf.attackStep,
+    skillCooldowns: nf.skillCooldowns,
+    dashCooldown: nf.dashCooldown,
+    comboCount: nf.comboCount,
+    comboMultiplier: nf.comboMultiplier
+  };
+  if (nf.isDowned) out.isDowned = true;
+  if (nf.downedTimer) out.downedTimer = nf.downedTimer;
+  if (nf.reviveProgress) out.reviveProgress = nf.reviveProgress;
+  if (nf.bossPhase && nf.bossPhase !== 1) out.bossPhase = nf.bossPhase;
+  if (nf.isEnraged) out.isEnraged = true;
+  if (nf.activeHitbox?.active) out.activeHitbox = nf.activeHitbox;
+  if (nf.isBlocking) out.isBlocking = true;
+  if (nf.invulnTimer) out.invulnTimer = nf.invulnTimer;
+  if (nf.stunTimer) out.stunTimer = nf.stunTimer;
+  if (nf.rootTimer) out.rootTimer = nf.rootTimer;
+  if (nf.slowTimer) out.slowTimer = nf.slowTimer;
+  if (nf.burnTimer) out.burnTimer = nf.burnTimer;
+  if (nf.poisonTimer) out.poisonTimer = nf.poisonTimer;
+  if (nf.sleepTimer) out.sleepTimer = nf.sleepTimer;
+  if (nf.sleepNoHeal) out.sleepNoHeal = true;
+  if (nf.freezeTimer) out.freezeTimer = nf.freezeTimer;
+  if (nf.timeStopTimer) out.timeStopTimer = nf.timeStopTimer;
+  if (nf.tankerTimer) out.tankerTimer = nf.tankerTimer;
+  if (nf.reflectTimer) out.reflectTimer = nf.reflectTimer;
+  if (nf.parryTimer) out.parryTimer = nf.parryTimer;
+  if (nf.invisTimer) out.invisTimer = nf.invisTimer;
+  if (nf.infinityTimer) out.infinityTimer = nf.infinityTimer;
+  if (nf.sukunaCounterTimer) out.sukunaCounterTimer = nf.sukunaCounterTimer;
+  if (nf.sukunaBarrageKind) out.sukunaBarrageKind = nf.sukunaBarrageKind;
+  if (nf.megumiShadowTimer) out.megumiShadowTimer = nf.megumiShadowTimer;
+  if (nf.attachedVineId) out.attachedVineId = nf.attachedVineId;
+  if (nf.vineAngle) out.vineAngle = nf.vineAngle;
+  if (nf.vineAngularVel) out.vineAngularVel = nf.vineAngularVel;
+  if (nf.wallClingSide) out.wallClingSide = nf.wallClingSide;
+  if (nf.wallStamina !== void 0 && nf.wallStamina !== 1) out.wallStamina = nf.wallStamina;
+  if (nf.wallCooldown) out.wallCooldown = nf.wallCooldown;
+  if (nf.lmsTimer) out.lmsTimer = nf.lmsTimer;
+  if (nf.chiliTimer) out.chiliTimer = nf.chiliTimer;
+  if (nf.rollingTimer) out.rollingTimer = nf.rollingTimer;
+  if (nf.milkCharge) out.milkCharge = nf.milkCharge;
+  if (nf.antiHealTimer) out.antiHealTimer = nf.antiHealTimer;
+  if (nf.antiHealFactor) out.antiHealFactor = nf.antiHealFactor;
+  if (nf.bossWeakenTimer) out.bossWeakenTimer = nf.bossWeakenTimer;
+  if (nf.bossSlayerTimer) out.bossSlayerTimer = nf.bossSlayerTimer;
+  if (nf.bananaBodyMissing) out.bananaBodyMissing = true;
+  if (nf.bananaBowTimer) out.bananaBowTimer = nf.bananaBowTimer;
+  if (nf.bananaBallTimer) out.bananaBallTimer = nf.bananaBallTimer;
+  if (nf.greenBananaTimer) out.greenBananaTimer = nf.greenBananaTimer;
+  if (nf.bananaBunchActive) out.bananaBunchActive = true;
+  if (nf.bananaBunchDepleted) out.bananaBunchDepleted = true;
+  if (nf.bananaPeelArmorTimer) out.bananaPeelArmorTimer = nf.bananaPeelArmorTimer;
+  if (nf.binhAnalyzeHits) out.binhAnalyzeHits = nf.binhAnalyzeHits;
+  if (nf.binhReflectedSkillName) out.binhReflectedSkillName = nf.binhReflectedSkillName;
+  if (nf.flyTimer) out.flyTimer = nf.flyTimer;
+  if (nf.hanaHealAuraTimer) out.hanaHealAuraTimer = nf.hanaHealAuraTimer;
+  if (nf.kashimoOrbTimer) {
+    out.kashimoOrbTimer = nf.kashimoOrbTimer;
+    out.kashimoOrbTargetX = nf.kashimoOrbTargetX;
+    out.kashimoOrbTargetY = nf.kashimoOrbTargetY;
+  }
+  if (nf.kashimoStormTimer) out.kashimoStormTimer = nf.kashimoStormTimer;
+  if (nf.ryuHeat) out.ryuHeat = nf.ryuHeat;
+  if (nf.ryuOverheated) out.ryuOverheated = true;
+  if (nf.ryuCombTimer) out.ryuCombTimer = nf.ryuCombTimer;
+  if (nf.ryuNicePoseTimer) out.ryuNicePoseTimer = nf.ryuNicePoseTimer;
+  if (nf.ryuGraniteChargeTimer) out.ryuGraniteChargeTimer = nf.ryuGraniteChargeTimer;
+  if (nf.ryuUnsatisfiedTimer) out.ryuUnsatisfiedTimer = nf.ryuUnsatisfiedTimer;
+  if (nf.ryuRageBeamTimer) out.ryuRageBeamTimer = nf.ryuRageBeamTimer;
+  if (nf.hakariShutterTimer) out.hakariShutterTimer = nf.hakariShutterTimer;
+  if (nf.hakariClampTimer) out.hakariClampTimer = nf.hakariClampTimer;
+  if (nf.hakariClampBehindDir) out.hakariClampBehindDir = nf.hakariClampBehindDir;
+  if (nf.hakariPunchFxTimer) out.hakariPunchFxTimer = nf.hakariPunchFxTimer;
+  if (nf.hakariKickTimer) out.hakariKickTimer = nf.hakariKickTimer;
+  if (nf.hakariJackpotTimer) out.hakariJackpotTimer = nf.hakariJackpotTimer;
+  if (nf.luffyGear4Timer) out.luffyGear4Timer = nf.luffyGear4Timer;
+  if (nf.luffyStretchTimer) out.luffyStretchTimer = nf.luffyStretchTimer;
+  if (nf.luffyStretchTargetX !== void 0) out.luffyStretchTargetX = nf.luffyStretchTargetX;
+  if (nf.luffyStretchTargetY !== void 0) out.luffyStretchTargetY = nf.luffyStretchTargetY;
+  if (nf.luffyGatlingTimer) out.luffyGatlingTimer = nf.luffyGatlingTimer;
+  if (nf.luffyBoltCatchTimer) out.luffyBoltCatchTimer = nf.luffyBoltCatchTimer;
+  if (nf.luffyGiantPunchTimer) out.luffyGiantPunchTimer = nf.luffyGiantPunchTimer;
+  if (nf.luffyWallSlamTimer) out.luffyWallSlamTimer = nf.luffyWallSlamTimer;
+  if (nf.strangeIllusion) out.strangeIllusion = nf.strangeIllusion;
+  if (nf.activeBeam) out.activeBeam = nf.activeBeam;
+  if (nf.copiedSkillName) out.copiedSkillName = nf.copiedSkillName;
+  if (nf.copyLockedThisRound) out.copyLockedThisRound = true;
+  if (nf.juggleHitsTaken) out.juggleHitsTaken = nf.juggleHitsTaken;
+  if (nf.jumpsUsed) out.jumpsUsed = nf.jumpsUsed;
+  if (nf.dashTimer) out.dashTimer = nf.dashTimer;
+  if (nf.dropThroughTimer) out.dropThroughTimer = nf.dropThroughTimer;
+  return out;
+}
+function extractFighterMeta(nf) {
+  const meta = {
+    index: nf.index,
+    roundsWon: nf.roundsWon ?? 0,
+    damageDealt: nf.damageDealt ?? 0,
+    maxCombo: nf.maxCombo ?? 0,
+    critsLanded: nf.critsLanded ?? 0,
+    kills: nf.kills ?? 0,
+    skillsUsed: nf.skillsUsed ?? 0
+  };
+  if (nf.playerName !== void 0) meta.playerName = nf.playerName;
+  if (nf.skinId !== void 0) meta.skinId = nf.skinId;
+  if (nf.modelSwapId !== void 0) meta.modelSwapId = nf.modelSwapId;
+  if (nf.skillMaxCooldowns) meta.skillMaxCooldowns = nf.skillMaxCooldowns;
+  if (nf.copyReadySkills && nf.copyReadySkills.length > 0) meta.copyReadySkills = nf.copyReadySkills;
+  if (nf.adaptedSkillNames && nf.adaptedSkillNames.length > 0) {
+    meta.adaptedSkillNames = nf.adaptedSkillNames;
+  }
+  if (nf.buffs && nf.buffs.length > 0) meta.buffs = nf.buffs;
+  return meta;
+}
+function encodeSnapshotMetaPacket(snap) {
+  return {
+    tick: snap.tick,
+    fighters: snap.fighters.map(extractFighterMeta)
+  };
+}
+function encodeSnapshotBinary(snap) {
+  const stripped = {
+    ...snap,
+    fighters: snap.fighters.map(stripFighterForStateDelta)
+  };
+  const tailPayload = {
+    ri: stripped.roundIntroTimer,
+    re: stripped.roundEndTimer,
+    cr: stripped.currentRound,
+    tr: stripped.totalRounds,
+    w: stripped.weather,
+    f: stripped.fighters
+  };
+  if (stripped.rageCutin) tailPayload.rc = stripped.rageCutin;
+  if (stripped.projectiles.length > 0) tailPayload.p = stripped.projectiles;
+  if (stripped.zones.length > 0) tailPayload.z = stripped.zones;
+  if (stripped.minions.length > 0) tailPayload.m = stripped.minions;
+  if (stripped.brokenPlatforms && stripped.brokenPlatforms.some((t) => t > 0)) {
+    tailPayload.bp = stripped.brokenPlatforms;
+  }
+  if (stripped.vineAngles && stripped.vineAngles.length > 0) {
+    tailPayload.va = stripped.vineAngles;
+  }
+  if (stripped.raidTelegraphs && stripped.raidTelegraphs.length > 0) {
+    tailPayload.rt = stripped.raidTelegraphs;
+  }
+  if (stripped.raidPillars && stripped.raidPillars.length > 0) {
+    tailPayload.rp = stripped.raidPillars;
+  }
+  if (stripped.raidState) tailPayload.rs = stripped.raidState;
+  if (stripped.events.length > 0) tailPayload.ev = stripped.events;
+  const tailBytes = textEncoder.encode(JSON.stringify(tailPayload));
+  const ackSeqs = stripped.ackSeqs ?? [];
+  const fCount = Math.min(255, ackSeqs.length);
+  const headerLen = 17 + fCount * 4;
+  const out = new Uint8Array(headerLen + tailBytes.byteLength);
+  const view = new DataView(out.buffer);
+  view.setUint8(0, WIRE_MAGIC_0);
+  view.setUint8(1, WIRE_MAGIC_1);
+  view.setUint8(2, WIRE_VERSION << 4 | KIND_SNAPSHOT);
+  view.setUint32(3, Math.max(0, stripped.tick >>> 0), true);
+  view.setUint8(7, stripped.isMatchOver ? 1 : 0);
+  view.setFloat32(8, stripped.globalTime, true);
+  view.setFloat32(12, stripped.timeRemaining, true);
+  view.setUint8(16, fCount);
+  for (let i = 0; i < fCount; i++) {
+    view.setInt32(17 + i * 4, Math.floor(ackSeqs[i] ?? -1), true);
+  }
+  out.set(tailBytes, headerLen);
+  return out;
+}
+
 // server.ts
 var isDevRuntime = process.argv.includes("--dev");
-var PORT = isDevRuntime ? Number(process.env.PORT || 3e3) || 3e3 : Number(process.env.PORT || process.env.SERVER_PORT || 3e3) || 3e3;
+var PORT = isDevRuntime ? Number(process.env.PORT || 3e3) || 3e3 : Number(process.env.PORT || process.env.SERVER_PORT || 25571) || 25571;
 var ROOM_IDLE_TTL_MS = 15 * 60 * 1e3;
 var RECONNECT_GRACE_MS = 20 * 1e3;
 var ALLOWED_CHARS = /* @__PURE__ */ new Set([
@@ -32333,7 +34926,8 @@ var ALLOWED_CHARS = /* @__PURE__ */ new Set([
   "chou",
   "goku",
   "ryu",
-  "hakari"
+  "hakari",
+  "luffy"
 ]);
 var ALLOWED_ACCESSORIES = /* @__PURE__ */ new Set([
   "acc_gauntlet",
@@ -32736,7 +35330,8 @@ function handleServerMatchOver(io, room, result) {
       const finalSnap = finalEngine.exportNetSnapshot();
       room.lastSnapshotTick = finalSnap.tick;
       room.lastSnapshot = finalSnap;
-      io.to(room.code).emit("battle:snapshot", finalSnap);
+      io.to(room.code).emit("battle:bin", encodeSnapshotBinary(finalSnap));
+      io.to(room.code).emit("battle:meta", encodeSnapshotMetaPacket(finalSnap));
     } catch {
     }
   }
@@ -32813,7 +35408,9 @@ function handleServerMatchOver(io, room, result) {
           raidClearTimeMs: winTeam === 0 ? serverDurationMs : void 0,
           raidNoDeaths: winTeam === 0 && raidNoDeaths,
           coinsAwarded: shareRow ? shareRow.coinsAwarded : 0,
-          ticketsAwarded: shareRow ? shareRow.ticketsAwarded ?? 0 : 0
+          ticketsAwarded: shareRow ? shareRow.ticketsAwarded ?? 0 : 0,
+          damageDealt: Number(result.p1Stats?.damageDealt ?? 0),
+          blocksLanded: Number(result.p1Stats?.blocksLanded ?? 0)
         });
         emitCloudProfileToUser(authedUser.id);
       });
@@ -32838,7 +35435,13 @@ function handleServerMatchOver(io, room, result) {
           maxCombo: fallbackCombo,
           ticketsAwarded,
           queueMode,
-          opponentRankPoints: oppUser?.rankPoints ?? authedUser.rankPoints
+          opponentRankPoints: oppUser?.rankPoints ?? authedUser.rankPoints,
+          damageDealt: Number(
+            (pl.team === 0 ? result.p1Stats?.damageDealt : result.p2Stats?.damageDealt) ?? 0
+          ),
+          blocksLanded: Number(
+            (pl.team === 0 ? result.p1Stats?.blocksLanded : result.p2Stats?.blocksLanded) ?? 0
+          )
         });
         rankDeltas[pl.id] = recorded.rankDelta;
         if (queueMode === "ranked" && recorded.rankDelta !== 0) {
@@ -32874,18 +35477,42 @@ function startServerRoomSimulation(io, room) {
       Object.assign(mergedLevels, p.accessoryLevels);
     }
   }
-  const teamFighters = seatedOrder.map((p, idx) => ({
-    memberId: p.id,
-    userId: p.userId,
-    name: p.name,
-    team: idx < teamRed.length ? 0 : 1,
-    characterId: p.characterId,
-    characterLevel: p.characterLevel || 1,
-    skinId: p.skinId || null,
-    victoryEffectId: p.victoryEffectId || null,
-    accessories: p.accessories,
-    accessoryLevels: p.accessoryLevels
-  }));
+  const boostCheckNow = Date.now();
+  const teamFighters = seatedOrder.map((p, idx) => {
+    const dbUser = p.userId ? getUserById(p.userId) : null;
+    return {
+      memberId: p.id,
+      userId: p.userId,
+      name: p.name,
+      team: idx < teamRed.length ? 0 : 1,
+      characterId: p.characterId,
+      characterLevel: p.characterLevel || 1,
+      skinId: p.skinId || null,
+      victoryEffectId: p.victoryEffectId || null,
+      accessories: p.accessories,
+      accessoryLevels: p.accessoryLevels,
+      damageBoostActive: Number(dbUser?.activeBoosts?.damageUntil || 0) > boostCheckNow,
+      regenBoostActive: Number(dbUser?.activeBoosts?.regenUntil || 0) > boostCheckNow
+    };
+  });
+  let raidFriendCount = 0;
+  if (isRaidBoss && teamRed.length > 1) {
+    const teamUserIds = teamRed.map((p) => p.userId).filter((id) => Boolean(id));
+    for (const uid of teamUserIds) {
+      const dbUser = getUserById(uid);
+      if (!dbUser || !Array.isArray(dbUser.friends)) continue;
+      let countForUser = 0;
+      for (const otherUid of teamUserIds) {
+        if (otherUid !== uid && dbUser.friends.includes(otherUid)) {
+          countForUser += 1;
+        }
+      }
+      if (countForUser > raidFriendCount) {
+        raidFriendCount = countForUser;
+      }
+    }
+    raidFriendCount = Math.min(3, raidFriendCount);
+  }
   const p1Anchor = teamRed[0];
   const p2Anchor = teamBlue[0];
   const simConfig = {
@@ -32894,6 +35521,7 @@ function startServerRoomSimulation(io, room) {
     onlineQueueMode: room.rules.queueMode || "unranked",
     onlineTeamSize: room.rules.teamSize,
     teamFighters,
+    raidFriendCount,
     botDifficulty: isRaidBoss ? "expert" : "normal",
     mapId: room.rules.mapId,
     p1CharacterId: p1Anchor.characterId,
@@ -32930,19 +35558,31 @@ function startServerRoomSimulation(io, room) {
     },
     (result) => handleServerMatchOver(io, room, result)
   );
+  let lastMetaSentAt = 0;
+  let lastMetaKeyHash = "";
   const emitSnapshot = (snap) => {
     if (!rooms.has(room.code) || room.status !== "playing" || room.simEngine !== engine) return;
     if (snap.tick <= room.lastSnapshotTick) return;
     const ackSeqs = seatedOrder.map((p) => room.lastInputSeqByMember.get(p.id) ?? -1);
     const enriched = { ...snap, ackSeqs };
+    const now = Date.now();
     room.lastSnapshotTick = enriched.tick;
     room.lastSnapshot = enriched;
-    room.lastActivityAt = Date.now();
+    room.lastActivityAt = now;
     const hasUrgentEvents = Array.isArray(enriched.events) && enriched.events.length > 0;
+    const binSnap = encodeSnapshotBinary(enriched);
     if (hasUrgentEvents || enriched.isMatchOver) {
-      io.to(room.code).emit("battle:snapshot", enriched);
+      io.to(room.code).emit("battle:bin", binSnap);
     } else {
-      io.to(room.code).volatile.emit("battle:snapshot", enriched);
+      io.to(room.code).volatile.emit("battle:bin", binSnap);
+    }
+    const keyHash = enriched.fighters.map(
+      (f) => `${f.roundsWon ?? 0}:${f.kills ?? 0}:${f.playerName ?? ""}:${f.skinId ?? ""}:${f.modelSwapId ?? ""}:${f.buffs?.map((b) => b.id).join(",") ?? ""}:${f.copyReadySkills?.join(",") ?? ""}:${f.adaptedSkillNames?.join(",") ?? ""}`
+    ).join("|");
+    if (keyHash !== lastMetaKeyHash || now - lastMetaSentAt >= 250 || enriched.isMatchOver) {
+      lastMetaKeyHash = keyHash;
+      lastMetaSentAt = now;
+      io.to(room.code).emit("battle:meta", encodeSnapshotMetaPacket(enriched));
     }
   };
   engine.setOnHostSnapshot(emitSnapshot);
@@ -33884,28 +36524,17 @@ async function startServer() {
       if (!room || membership.memberId !== room.host.id) return;
       destroyRoom(io, room, "host_closed", "Host \u0111\xE3 \u0111\xF3ng ph\xF2ng.");
     });
-    socket.on("battle:input", (payload) => {
-      if (!checkRateLimit(socket.id, "battle_input", 120, 1e3)) return;
-      const membership = socketToRoom.get(socket.id);
+    const applyValidatedBattleInput = (socketId, seq, cleanActions, dtd) => {
+      const membership = socketToRoom.get(socketId);
       if (!membership) return;
       const room = rooms.get(membership.code);
       if (!room || room.status !== "playing" || !room.simEngine) return;
       const { teamRed, teamBlue } = getTeams(room);
       const seatedOrder = room.rules.variant === "raid_boss" ? teamRed : [...teamRed, ...teamBlue];
-      const fighterIndex = seatedOrder.findIndex((p2) => p2.id === membership.memberId);
+      const fighterIndex = seatedOrder.findIndex((p) => p.id === membership.memberId);
       if (fighterIndex < 0) return;
-      if (!payload || typeof payload !== "object") return;
-      const p = payload;
-      const seq = Number(p.seq);
       const prevSeq = room.lastInputSeqByMember.get(membership.memberId) ?? -1;
       if (!Number.isInteger(seq) || seq < 0 || seq <= prevSeq) return;
-      if (!p.actions || typeof p.actions !== "object") return;
-      const rawActions = p.actions;
-      const cleanActions = {};
-      for (const act of CONTROL_ACTIONS) {
-        cleanActions[act] = Boolean(rawActions[act]);
-      }
-      const dtd = p.doubleTapDashDir === -1 || p.doubleTapDashDir === 1 ? p.doubleTapDashDir : 0;
       room.lastInputSeqByMember.set(membership.memberId, seq);
       room.lastActivityAt = Date.now();
       room.simEngine.setRemoteInput({
@@ -33914,6 +36543,31 @@ async function startServer() {
         doubleTapDashDir: dtd,
         fighterIndex
       });
+    };
+    socket.on("battle:input_bin", (raw) => {
+      if (!checkRateLimit(socket.id, "battle_input", 160, 1e3)) return;
+      const decoded = decodeInputPacketBinary(raw);
+      if (!decoded) return;
+      const cleanActions = {};
+      for (const act of CONTROL_ACTIONS) {
+        cleanActions[act] = Boolean(decoded.actions[act]);
+      }
+      const dtd = decoded.doubleTapDashDir === -1 || decoded.doubleTapDashDir === 1 ? decoded.doubleTapDashDir : 0;
+      applyValidatedBattleInput(socket.id, decoded.seq, cleanActions, dtd);
+    });
+    socket.on("battle:input", (payload) => {
+      if (!checkRateLimit(socket.id, "battle_input", 160, 1e3)) return;
+      if (!payload || typeof payload !== "object") return;
+      const p = payload;
+      const seq = Number(p.seq);
+      if (!p.actions || typeof p.actions !== "object") return;
+      const rawActions = p.actions;
+      const cleanActions = {};
+      for (const act of CONTROL_ACTIONS) {
+        cleanActions[act] = Boolean(rawActions[act]);
+      }
+      const dtd = p.doubleTapDashDir === -1 || p.doubleTapDashDir === 1 ? p.doubleTapDashDir : 0;
+      applyValidatedBattleInput(socket.id, seq, cleanActions, dtd);
     });
     socket.on("matchmake:join", (payload, ack) => {
       if (!checkRateLimit(socket.id, "mm_join", 8, 1e4)) {

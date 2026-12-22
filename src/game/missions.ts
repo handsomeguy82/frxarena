@@ -40,6 +40,7 @@ const CHAR_MASTERY_DEFS: { id: string; name: string; title: string }[] = [
   { id: 'chou', name: 'Chou', title: 'Nguyệt Quỷ Thượng Huyền' },
   { id: 'goku', name: 'Son Goku', title: 'Chiến Binh Saiyan' },
   { id: 'hakari', name: 'Hakari', title: 'Sòng Bạc Tử Thần' },
+  { id: 'luffy', name: 'Luffy', title: 'Vua Hải Tặc' },
 ];
 
 const MAP_MISSION_DEFS: { id: string; name: string }[] = [
@@ -572,6 +573,7 @@ const WEEKLY_GRIND_TEMPLATES: MissionTemplate[] = [
       const isOnline =
         r.mode === 'online_host' ||
         r.mode === 'online_guest' ||
+        r.mode === 'online_server' ||
         r.onlineVariant === 'raid_boss';
       if (!isOnline) return 0;
       return entry.winOnly ? (isWin ? 1 : 0) : 1;
@@ -814,6 +816,7 @@ export function applyMatchToMissions(
   const isOnline =
     result.mode === 'online_host' ||
     result.mode === 'online_guest' ||
+    result.mode === 'online_server' ||
     isRaidCoop;
 
   // Anti-exploit: practice/local_1v1/easy bots don't count; Online PvP counts for wk_online_*, playtime, damage, block missions!

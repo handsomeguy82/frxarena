@@ -107,3 +107,21 @@ export function evaluateOnlineAchievements(
 
   return collectRewards(qualified, unlockedSet);
 }
+
+export function evaluateAllCharsMaxLevelAchievement(
+  allCharacterIds: string[],
+  characterLevels: Record<string, number> | undefined,
+  maxLevel: number,
+  currentUnlocked: string[] | undefined
+): AchievementEvalResult {
+  const unlockedSet = new Set(Array.isArray(currentUnlocked) ? currentUnlocked : []);
+  const levels = characterLevels || {};
+  const qualified: string[] = [];
+  if (
+    allCharacterIds.length > 0 &&
+    allCharacterIds.every((id) => Math.floor(Number(levels[id] || 1)) >= maxLevel)
+  ) {
+    qualified.push('ach_all_chars_max_lv');
+  }
+  return collectRewards(qualified, unlockedSet);
+}

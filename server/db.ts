@@ -115,6 +115,18 @@ export interface DbUser {
   charStats: Record<string, CharacterMatchSummary>;
   recentMatches: RecentMatchSummary[];
   periodStats: DbUserPeriodStats;
+  pendingGachaBrags?: PendingGachaBrag[];
+}
+
+export interface PendingGachaBrag {
+  id: string;
+  fromUserId: string;
+  fromUsername: string;
+  skinId: string;
+  skinName: string;
+  charId: string;
+  rarity: 'legendary' | 'mythical';
+  timestamp: number;
 }
 
 export interface DbSession {
@@ -814,6 +826,26 @@ function rebuildIndexes(): void {
         seasonKey: typeof rawUser.periodStats?.seasonKey === 'string' ? rawUser.periodStats.seasonKey : getCurrentSeasonKey(now),
         season: sanitizePeriodBucket(rawUser.periodStats?.season),
       },
+      pendingGachaBrags: Array.isArray(rawUser.pendingGachaBrags)
+        ? rawUser.pendingGachaBrags
+            .filter(
+              (b): b is PendingGachaBrag =>
+                Boolean(
+                  b &&
+                    typeof b === 'object' &&
+                    typeof b.id === 'string' &&
+                    typeof b.fromUserId === 'string' &&
+                    typeof b.fromUsername === 'string' &&
+                    typeof b.skinId === 'string' &&
+                    typeof b.skinName === 'string' &&
+                    typeof b.charId === 'string' &&
+                    (b.rarity === 'legendary' || b.rarity === 'mythical') &&
+                    Number.isFinite(Number(b.timestamp)) &&
+                    now - Number(b.timestamp) <= 14 * 24 * 60 * 60 * 1000
+                )
+            )
+            .slice(-20)
+        : [],
     };
     ensureUserPeriodKeys(user, now);
     cleanUsers.push(user);
@@ -1490,6 +1522,7 @@ export async function createUser(username: string, password: string): Promise<Db
       seasonKey: getCurrentSeasonKey(now),
       season: emptyPeriodBucket(),
     },
+    pendingGachaBrags: [],
   };
   dbState.users.push(user);
   usersById.set(user.id, user);
@@ -2021,6 +2054,27 @@ export function getDailyShopState(): DailyShopState {
   return {
     date: fresh.date,
     items: fresh.items.map((item) => ({ ...item })),
+  };
+}
+
+export function restockDailyShop(): DailyShopState {
+  const today = getDailyPeriodKey();
+  const next: DailyShopState = {
+    date: today,
+    items: DAILY_SHOP_CATALOG.map((def) => {
+      const stock = 5 + Math.floor(Math.random() * 6);
+      return {
+        ...def,
+        stock,
+        initialStock: stock,
+      };
+    }),
+  };
+  dbState.dailyShop = next;
+  scheduleSave();
+  return {
+    date: next.date,
+    items: next.items.map((item) => ({ ...item })),
   };
 }
 

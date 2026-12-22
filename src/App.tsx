@@ -44,6 +44,7 @@ import {
 } from './game/ranks';
 import { sanitizeEquippedSkins, sanitizeOwnedSkins, sanitizeShowcaseSkins } from './game/skins';
 import {
+  evaluateAllCharsMaxLevelAchievement,
   evaluateCollectionAchievements,
   evaluateOnlineAchievements,
 } from './game/achievementEvaluator';
@@ -814,12 +815,29 @@ export default function App() {
       }
       const cost = getCharacterUpgradeCost(char, currentLevel);
       if (prev.coins < cost) return prev;
+      const nextCharLevels = {
+        ...prev.characterLevels,
+        [charId]: currentLevel + 1,
+      };
+      const maxLvEval = evaluateAllCharsMaxLevelAchievement(
+        CHARACTERS.map((c) => c.id),
+        nextCharLevels,
+        MAX_CHARACTER_LEVEL,
+        prev.stats.unlockedAchievements
+      );
+      const nextUnlocked =
+        maxLvEval.newlyUnlocked.length > 0
+          ? Array.from(new Set([...prev.stats.unlockedAchievements, ...maxLvEval.newlyUnlocked]))
+          : prev.stats.unlockedAchievements;
       return {
         ...prev,
-        coins: prev.coins - cost,
-        characterLevels: {
-          ...prev.characterLevels,
-          [charId]: currentLevel + 1,
+        coins: prev.coins - cost + maxLvEval.coinsReward,
+        skinTickets: (prev.skinTickets || 0) + maxLvEval.ticketsReward,
+        characterLevels: nextCharLevels,
+        stats: {
+          ...prev.stats,
+          totalCoinsEarned: prev.stats.totalCoinsEarned + maxLvEval.coinsReward,
+          unlockedAchievements: nextUnlocked,
         },
       };
     });
@@ -1041,7 +1059,9 @@ export default function App() {
       (result.mode === 'vs_bot' || result.mode === 'boss');
     const isVerifiedOnline =
       Boolean(socialClient.getState().user) &&
-      (result.mode === 'online_host' || result.mode === 'online_guest');
+      (result.mode === 'online_host' ||
+        result.mode === 'online_guest' ||
+        result.mode === 'online_server');
     const isServerValidatedMatch = isVerifiedSolo || isVerifiedOnline;
 
     const bestClip = result.highlights && result.highlights.length > 0 ? result.highlights[0] : null;
@@ -1097,6 +1117,7 @@ export default function App() {
           result.mode !== 'local_1v1' &&
           result.mode !== 'online_host' &&
           result.mode !== 'online_guest' &&
+          result.mode !== 'online_server' &&
           result.mode !== 'online_spectator' &&
           result.botDifficulty !== 'easy';
         const nextExpertWins = { ...(prev.stats.expertWinsByChar || {}) };
@@ -1183,7 +1204,10 @@ export default function App() {
             : prev.recentMatches || [];
 
         const isOnlineOrRaidMatch =
-          result.mode === 'online_host' || result.mode === 'online_guest' || isRaidCoop;
+          result.mode === 'online_host' ||
+          result.mode === 'online_guest' ||
+          result.mode === 'online_server' ||
+          isRaidCoop;
         const nextOnlineMatches =
           (prev.stats.onlineMatchesPlayed || 0) + (isOnlineOrRaidMatch ? 1 : 0);
         const nextOnlineWins =

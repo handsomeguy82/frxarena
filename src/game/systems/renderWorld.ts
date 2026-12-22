@@ -62,7 +62,7 @@ export function drawWorldStageSystem(
       ctx.restore();
     }
 
-    if (brokenLeft > 0) {
+    if (brokenLeft > 0.05) {
       const progress = Math.max(0, Math.min(1, 1 - brokenLeft / 10));
       ctx.save();
       ctx.strokeStyle = 'rgba(232, 121, 249, 0.45)';

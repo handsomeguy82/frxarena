@@ -288,6 +288,22 @@ export interface FighterEntity {
   hakariKickCastId: number;
   hakariJackpotTimer: number; // Rage C3 continuous 50 HP/s regen
 
+  // Luffy (One Piece) Rubber / Gear 4 / Gear 5 State
+  luffyGear4Timer: number; // 10s Gear 4 buff (+35% speed, +55% basic dmg)
+  luffyStretchTimer: number; // C1 stretch arm latch visual + pull
+  luffyStretchTargetX: number;
+  luffyStretchTargetY: number;
+  luffyGatlingTimer: number; // C2 rapid punch barrage behind target
+  luffyGatlingTicks: number;
+  luffyGatlingTargetIdx: number;
+  luffyGatlingCastId: number;
+  luffyBoltCatchTimer: number; // Rage C1 jump, catch lightning, throw at target
+  luffyBoltStep: number; // 0 = catching lightning in sky, 1 = thrown
+  luffyBoltTargetIdx: number;
+  luffyBoltCastId: number;
+  luffyGiantPunchTimer: number; // Rage C2 giant inflated arm dash punch
+  luffyWallSlamTimer: number; // Rage C3 blink grab & wall slam visual
+
   // Match Stats
   roundsWon: number;
   damageDealt: number;

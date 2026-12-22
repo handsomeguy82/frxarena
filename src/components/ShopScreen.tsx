@@ -441,7 +441,7 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
               Cửa Hàng Đấu Trường
             </h1>
             <p className="text-[11px] sm:text-xs text-slate-400 truncate">
-              Nhân vật Lv.{MAX_CHARACTER_LEVEL} · Phụ kiện Lv.{MAX_ACCESSORY_LEVEL} (tối đa {MAX_ACCESSORY_SLOTS} slot) · Skin (tối đa 5% chênh lệch)
+              Nhân vật Lv.{MAX_CHARACTER_LEVEL} · Phụ kiện Lv.{MAX_ACCESSORY_LEVEL} (tối đa {MAX_ACCESSORY_SLOTS} slot) · Skin (Uncommon 2% · Rare 3% · Legend 5% · Mythical 7%)
             </p>
           </div>
         </div>
@@ -1392,7 +1392,7 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                       <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-2xl">
                         Skin <strong className="text-rose-300">Mythical Prime</strong> (0.5%, bảo hiểm{' '}
                         <strong className="text-white">{SKIN_BALANCE.GACHA_MYTHICAL_PITY} lượt</strong>) giữ ngoại hình mặc định và
-                        hội tụ <strong className="text-white">full 7 chỉ số 12%–18%</strong>. Trùng Skin
+                        hội tụ <strong className="text-white">5 chỉ số +7%</strong>. Trùng Skin
                         được <strong className="text-amber-300">hoàn tiền lên đến {getDuplicateRefundCoins('mythical').toLocaleString()} Xu</strong>!
                       </p>
                     </div>

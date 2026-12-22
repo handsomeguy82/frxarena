@@ -2641,7 +2641,8 @@ export class GameRenderer {
         f.isRageActive,
         f.team,
         bananaOpts,
-        f.skinDef?.useDefaultModel ? null : f.skinDef
+        f.skinDef?.useDefaultModel ? null : f.skinDef,
+        f.luffyGear4Timer > 0
       );
       if (modelCosmetic?.modelStyle && !isMinimalFx) {
         ctx.restore();
@@ -2700,6 +2701,148 @@ export class GameRenderer {
             ctx.lineTo(36, -12);
             ctx.stroke();
           }
+        }
+      }
+
+      // Luffy (One Piece) active VFX: Gear 4 steam/Haki, Gear 5 Nika clouds, Rocket stretch, Gatling flurry, Lightning Catch, Giant Punch
+      if (f.def.id === 'luffy') {
+        const g4 = f.luffyGear4Timer > 0;
+        const g5 = f.isRageActive;
+        if (g4 || g5) {
+          ctx.save();
+          const pulse = 1 + Math.sin(time * 12) * 0.08;
+          const auraGrad = ctx.createRadialGradient(0, -48, 8, 0, -48, 66 * pulse);
+          if (g5) {
+            auraGrad.addColorStop(0, 'rgba(255, 255, 255, 0.42)');
+            auraGrad.addColorStop(0.55, 'rgba(254, 240, 138, 0.24)');
+            auraGrad.addColorStop(1, 'rgba(254, 240, 138, 0)');
+          } else {
+            auraGrad.addColorStop(0, 'rgba(239, 68, 68, 0.34)');
+            auraGrad.addColorStop(0.6, 'rgba(15, 23, 42, 0.25)');
+            auraGrad.addColorStop(1, 'rgba(220, 38, 38, 0)');
+          }
+          ctx.fillStyle = auraGrad;
+          ctx.beginPath();
+          ctx.arc(0, -48, 66 * pulse, 0, Math.PI * 2);
+          ctx.fill();
+          if (g5) {
+            // Iconic Gear 5 floating cloud scarf puffs
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
+            for (let i = 0; i < 6; i++) {
+              const ang = (i / 6) * Math.PI * 2 + time * 1.4;
+              const cx = Math.cos(ang) * 34;
+              const cy = -58 + Math.sin(ang) * 14;
+              ctx.beginPath();
+              ctx.arc(cx, cy, 8.5 + (i % 2) * 2.5, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          } else {
+            ctx.strokeStyle = 'rgba(254, 202, 202, 0.72)';
+            ctx.lineWidth = 3;
+            ctx.setLineDash([8, 6]);
+            ctx.beginPath();
+            ctx.arc(0, -48, 44 * pulse, -time * 5, -time * 5 + Math.PI * 2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+          ctx.restore();
+        }
+        if (f.luffyStretchTimer > 0) {
+          ctx.save();
+          ctx.scale(f.facing, 1);
+          const dx = f.luffyStretchTargetX - f.x;
+          const dy = f.luffyStretchTargetY - (f.y - 46);
+          ctx.strokeStyle = g5 ? '#F8FAFC' : g4 ? '#1E293B' : '#FDE6C4';
+          ctx.lineWidth = 10;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(8, -46);
+          ctx.lineTo(dx, dy);
+          ctx.stroke();
+          ctx.fillStyle = g5 ? '#FEF08A' : '#DC2626';
+          ctx.beginPath();
+          ctx.arc(dx, dy, 12, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+        if (f.luffyGatlingTimer > 0) {
+          ctx.save();
+          for (let i = 0; i < 4; i++) {
+            const ox = 28 + ((Math.sin(time * 38 + i * 1.9) + 1) * 0.5) * 44;
+            const oy = -62 + i * 11 + Math.cos(time * 32 + i) * 4;
+            ctx.fillStyle = g5 ? 'rgba(254, 240, 138, 0.8)' : 'rgba(239, 68, 68, 0.78)';
+            ctx.beginPath();
+            ctx.ellipse(ox, oy, 16, 8, 0, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+        if (f.luffyBoltCatchTimer > 0) {
+          ctx.save();
+          if (f.luffyBoltCatchTimer > 0.5) {
+            // Phase 0 (1.0s wait in sky): charging thundercloud warning above Luffy before lightning strikes
+            const charge = 1 - Math.min(1, (f.luffyBoltCatchTimer - 0.5) / 1.0);
+            ctx.fillStyle = `rgba(51, 65, 85, ${0.45 + charge * 0.4})`;
+            ctx.beginPath();
+            ctx.ellipse(0, -180, 44 + charge * 18, 16 + charge * 6, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = `rgba(254, 240, 138, ${0.3 + charge * 0.65})`;
+            ctx.lineWidth = 2.5;
+            ctx.setLineDash([8, 6]);
+            ctx.beginPath();
+            ctx.moveTo(0, -164);
+            ctx.lineTo(0, -76);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.strokeStyle = `rgba(250, 204, 21, ${0.35 + charge * 0.65})`;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(0, -76, 16 * (1 - charge * 0.4), 0, Math.PI * 2);
+            ctx.stroke();
+          } else if (f.luffyBoltCatchTimer > 0.25) {
+            // Phase 1: lightning strikes straight down and Luffy catches the bolt in his hand
+            ctx.strokeStyle = '#FEF08A';
+            ctx.lineWidth = 6;
+            ctx.beginPath();
+            ctx.moveTo(0, -320);
+            ctx.lineTo(-14, -210);
+            ctx.lineTo(12, -145);
+            ctx.lineTo(0, -76);
+            ctx.stroke();
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+            ctx.fillStyle = '#FEF08A';
+            ctx.beginPath();
+            ctx.arc(0, -76, 18 + Math.sin(time * 40) * 4, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#FFFFFF';
+            ctx.beginPath();
+            ctx.arc(0, -76, 10 + Math.sin(time * 40) * 2, 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            // Phase 2: brief residual sparks after throwing the bolt
+            const fade = Math.max(0, f.luffyBoltCatchTimer / 0.25);
+            ctx.fillStyle = `rgba(254, 240, 138, ${fade * 0.7})`;
+            ctx.beginPath();
+            ctx.arc(14, -56, 12 * fade, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+        if (f.luffyGiantPunchTimer > 0) {
+          ctx.save();
+          const tNorm = Math.min(1, f.luffyGiantPunchTimer / 0.44);
+          const fistX = 62 + (1 - tNorm) * 42;
+          ctx.fillStyle = g5 ? '#F8FAFC' : '#0F172A';
+          ctx.strokeStyle = '#FACC15';
+          ctx.lineWidth = 4;
+          ctx.fillRect(10, -68, fistX - 10, 36);
+          ctx.beginPath();
+          ctx.arc(fistX + 20, -50, 30, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
         }
       }
 
@@ -3433,7 +3576,8 @@ export class GameRenderer {
       bunchActive?: boolean;
       bunchDepleted?: boolean;
     },
-    skinDef?: CharacterSkinDef | null
+    skinDef?: CharacterSkinDef | null,
+    luffyGear4Active = false
   ): void {
     const t = animTime;
     const isRun = animState === 'run';
@@ -5032,6 +5176,93 @@ export class GameRenderer {
         break;
       }
 
+      case 'luffy': {
+        // Monkey D. Luffy: supports Gear 2, Gear 3, Gear 4, Gear 5, and Prime skins + live Gear 4/5 transforms!
+        const isGear2 = sid === 'skin_luffy_gear2';
+        const isGear3 = sid === 'skin_luffy_gear3';
+        const isGear4Skin = sid === 'skin_luffy_gear4' || luffyGear4Active;
+        const isGear5 = sid === 'skin_luffy_gear5' || isRage;
+
+        const skinTone = isGear5 ? '#F8FAFC' : isGear2 ? '#FBCFE8' : '#FDE6C4';
+        const vestColor = isGear5 ? '#FFFFFF' : isGear4Skin ? '#7F1D1D' : sp || '#DC2626';
+        const shortsColor = isGear5 ? '#F1F5F9' : ss || '#1E3A8A';
+        const sashColor = isGear5 ? '#C084FC' : sa || '#FACC15';
+        const armColor = isGear4Skin || isGear3 ? '#18181B' : skinTone;
+        const fistTrim = isGear5 ? '#FEF08A' : isGear4Skin ? '#EF4444' : '#FACC15';
+
+        drawLegs(shortsColor, '#92400E');
+        // Torso & iconic open red vest
+        drawTorso(isGear4Skin ? 40 : 34, 38, vestColor);
+        ctx.fillStyle = skinTone;
+        ctx.fillRect(-8, -62 + bob, 16, 25);
+        // X-shaped chest scar
+        ctx.strokeStyle = isGear5 ? '#CBD5E1' : '#B91C1C';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-5, -56 + bob);
+        ctx.lineTo(5, -46 + bob);
+        ctx.moveTo(5, -56 + bob);
+        ctx.lineTo(-5, -46 + bob);
+        ctx.stroke();
+        // Yellow / purple sash belt
+        ctx.fillStyle = sashColor;
+        ctx.fillRect(-17, -38 + bob, 34, 6);
+
+        // Gear 5 white floating cloud scarf behind shoulders
+        if (isGear5) {
+          ctx.fillStyle = 'rgba(255,255,255,0.92)';
+          ctx.beginPath();
+          ctx.arc(-18, -62 + bob, 8, 0, Math.PI * 2);
+          ctx.arc(18, -62 + bob, 8, 0, Math.PI * 2);
+          ctx.arc(0, -68 + bob, 7, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        drawHead(14, skinTone, -2);
+        // Hair
+        ctx.fillStyle = isGear5 ? '#FFFFFF' : '#0F172A';
+        ctx.beginPath();
+        ctx.arc(0, -78 + bob, 14, Math.PI, Math.PI * 2);
+        ctx.fill();
+        // Iconic Straw Hat (unless in full Gear 5 cloud hair!)
+        if (!isGear5) {
+          ctx.fillStyle = '#FACC15';
+          ctx.strokeStyle = outline;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.ellipse(0, -82 + bob, 22, 5.5, -0.05, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(0, -83 + bob, 12, Math.PI, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          // Red hat ribbon
+          ctx.fillStyle = '#DC2626';
+          ctx.fillRect(-12, -85 + bob, 24, 3.5);
+        } else {
+          // Wild spiky white Nika hair flames
+          ctx.fillStyle = '#FFFFFF';
+          ctx.beginPath();
+          ctx.moveTo(-14, -78 + bob);
+          ctx.lineTo(-18, -94 + bob);
+          ctx.lineTo(-6, -88 + bob);
+          ctx.lineTo(0, -98 + bob);
+          ctx.lineTo(8, -88 + bob);
+          ctx.lineTo(18, -93 + bob);
+          ctx.lineTo(14, -78 + bob);
+          ctx.closePath();
+          ctx.fill();
+        }
+        // Eyes & grin
+        ctx.fillStyle = isGear5 ? '#EF4444' : '#0F172A';
+        ctx.fillRect(4, -73 + bob, 4.5, 3);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(3, -67 + bob, 8, 2.5);
+        drawArm(armColor, fistTrim);
+        break;
+      }
+
       case 'boss_void_emperor': {
         // Hắc Đế Hư Không: Armored dark sovereign cloak, horned crown, glowing void runes & abyss blade
         drawLegs('#1E1B4B', '#090D14');
@@ -6049,6 +6280,28 @@ export class GameRenderer {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText('777', 0, 2);
+        break;
+      }
+
+      case 'luffy': {
+        // Straw Hat & Gear 5 Sun God emblem
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.28)';
+        ctx.beginPath();
+        ctx.arc(0, 0, 84, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#FACC15';
+        ctx.strokeStyle = '#92400E';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.ellipse(0, 14, 72, 18, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, 10, 42, Math.PI, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#DC2626';
+        ctx.fillRect(-42, 0, 84, 12);
         break;
       }
 

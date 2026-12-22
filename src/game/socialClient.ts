@@ -273,6 +273,7 @@ class SocialClientService {
   private adminListeners = new Set<(snap: AdminSnapshot | null) => void>();
   private inviteTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private noticeTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private gachaBragQueue: GachaBragPayload[] = [];
   private alertTimer: ReturnType<typeof setTimeout> | null = null;
 
   private state: SocialSnapshot = {
@@ -564,9 +565,19 @@ class SocialClientService {
 
     socket.on('social:gacha_brag', (payload: GachaBragPayload) => {
       if (!payload || !payload.skinId || !payload.fromUsername) return;
-      this.state.gachaBragPopup = payload;
-      soundEngine.playSfx('notify');
-      this.emit();
+      const alreadyShown = this.state.gachaBragPopup?.id === payload.id;
+      const alreadyQueued = this.gachaBragQueue.some((q) => q.id === payload.id);
+      if (alreadyShown || alreadyQueued) return;
+      if (!this.state.gachaBragPopup) {
+        this.state.gachaBragPopup = payload;
+        soundEngine.playSfx('notify');
+        this.emit();
+      } else {
+        this.gachaBragQueue.push(payload);
+        if (this.gachaBragQueue.length > 20) {
+          this.gachaBragQueue.shift();
+        }
+      }
     });
 
     socket.on('admin:state', (payload: AdminSnapshot) => {
@@ -743,6 +754,12 @@ class SocialClientService {
   }
 
   public dismissGachaBrag(): void {
+    if (this.gachaBragQueue.length > 0) {
+      this.state.gachaBragPopup = this.gachaBragQueue.shift() || null;
+      soundEngine.playSfx('notify');
+      this.emit();
+      return;
+    }
     if (this.state.gachaBragPopup) {
       this.state.gachaBragPopup = null;
       this.emit();
@@ -1385,10 +1402,13 @@ class SocialClientService {
       | 'add_rp'
       | 'set_rp'
       | 'unlock_all_chars'
+      | 'max_all_chars'
       | 'unlock_all_accessories'
+      | 'max_all_accessories'
       | 'unlock_all_skins'
       | 'unlock_all_cosmetics'
       | 'unlock_all_titles'
+      | 'grant_boosts_1h'
       | 'reset_boss_daily'
       | 'reset_stats'
       | 'ban_user'
@@ -1466,6 +1486,63 @@ class SocialClientService {
         storageInfo: res.storageInfo,
         rooms: res.rooms ?? [],
         auditLogs: res.auditLogs ?? [],
+      };
+      this.emitAdmin();
+    }
+    return res;
+  }
+
+  public async restockAdminDailyShop(): Promise<SocialAck & Partial<AdminSnapshot>> {
+    const res = await this.emitWithAck<SocialAck & Partial<AdminSnapshot>>(
+      'admin:restock_daily_shop',
+      {}
+    );
+    if (res.ok) {
+      if (res.dailyShop) {
+        this.state.dailyShop = res.dailyShop;
+      }
+      if (this.adminState && res.auditLogs) {
+        this.adminState = {
+          ...this.adminState,
+          dailyShop: res.dailyShop ?? this.adminState.dailyShop,
+          auditLogs: res.auditLogs,
+        };
+        this.emitAdmin();
+      }
+      this.emit();
+    }
+    return res;
+  }
+
+  public async resetAllBossDaily(): Promise<SocialAck & Partial<AdminSnapshot>> {
+    const res = await this.emitWithAck<SocialAck & Partial<AdminSnapshot>>(
+      'admin:reset_all_boss_daily',
+      {}
+    );
+    if (res.ok && res.users && res.giftCodes && res.events) {
+      this.adminState = {
+        ...this.adminState,
+        users: res.users,
+        giftCodes: res.giftCodes,
+        events: res.events,
+        rooms: res.rooms ?? [],
+        auditLogs: res.auditLogs ?? [],
+      };
+      this.emitAdmin();
+    }
+    return res;
+  }
+
+  public async closeAllAdminRooms(): Promise<SocialAck & Partial<AdminSnapshot>> {
+    const res = await this.emitWithAck<SocialAck & Partial<AdminSnapshot>>(
+      'admin:close_all_rooms',
+      {}
+    );
+    if (res.ok && this.adminState) {
+      this.adminState = {
+        ...this.adminState,
+        rooms: res.rooms ?? [],
+        auditLogs: res.auditLogs ?? this.adminState.auditLogs,
       };
       this.emitAdmin();
     }
