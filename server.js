@@ -2899,6 +2899,43 @@ var COSMETICS_CATALOG = [
     frameBadge: "NITRO PRISM",
     discordEffect: "nitro_prism"
   },
+  // ---- New Festive & Floral Luxury Profile Frames (980 - 1200 xu) ----
+  {
+    id: "frame_starlight_lace",
+    name: "Khung Ren \xC1nh Sao (B\u1EA1ch Ng\xE2n)",
+    category: "profile_frame",
+    price: 980,
+    description: "H\u1ECDa ti\u1EBFt ren b\u1EA1c \xE1nh t\xEDm u\u1ED1n l\u01B0\u1EE3n 4 g\xF3c k\xE8m sao pha l\xEA l\u1EA5p l\xE1nh d\u1ECBu m\u1EAFt. Thu\u1EA7n trang tr\xED, 0% PvP.",
+    primaryColor: "#E0E7FF",
+    secondaryColor: "#C4B5FD",
+    frameClass: "ring-2 ring-purple-200/80 shadow-[0_0_30px_rgba(216,180,254,0.5),0_0_16px_rgba(248,250,252,0.28)] border-indigo-200/75",
+    frameBadge: "REN \xC1NH SAO",
+    discordEffect: "starlight_lace"
+  },
+  {
+    id: "frame_holly_garland",
+    name: "Khung V\xF2ng Th\xF4ng N\u01A1 \u0110\u1ECF",
+    category: "profile_frame",
+    price: 1150,
+    description: "V\xF2ng th\xF4ng Gi\xE1ng Sinh xanh th\u1EABm vi\u1EC1n tr\xEAn d\u01B0\u1EDBi, n\u01A1 \u0111\u1ECF l\u1EE5a n\u1ED5i b\u1EADt \u1EDF \u0111\u1EC9nh, chu\xF4ng v\xE0ng hai g\xF3c v\xE0 qu\u1EA3 m\u1ECDng l\u1EA5p l\xE1nh. 0% PvP.",
+    primaryColor: "#F87171",
+    secondaryColor: "#166534",
+    frameClass: "ring-2 ring-emerald-700/90 shadow-[0_0_32px_rgba(220,38,38,0.45),0_0_18px_rgba(34,197,94,0.28)] border-red-500/75",
+    frameBadge: "GI\xC1NG SINH",
+    discordEffect: "holly_garland"
+  },
+  {
+    id: "frame_silver_briar",
+    name: "Khung Hoa H\u1ED3ng Tr\u1EAFng (B\u1EA1c C\u1ED5 \u0110i\u1EC3n)",
+    category: "profile_frame",
+    price: 1200,
+    description: "C\u1ED5ng d\xE2y leo b\u1EA1c \xE1nh o\u1EA3i h\u01B0\u01A1ng ch\u1EA1m kh\u1EAFc tinh x\u1EA3o v\u1EDBi \u0111\xF3a hoa h\u1ED3ng tr\u1EAFng ng\xE0 t\u1ECFa s\xE1ng hai \u0111\u1EA7u h\u1ED3 s\u01A1. 0% PvP.",
+    primaryColor: "#F8FAFC",
+    secondaryColor: "#A5B4FC",
+    frameClass: "ring-2 ring-indigo-200/85 shadow-[0_0_34px_rgba(199,210,254,0.52),0_0_18px_rgba(255,255,255,0.28)] border-slate-200/80",
+    frameBadge: "B\u1EA0CH H\u1ED2NG",
+    discordEffect: "silver_briar"
+  },
   // ===================== VICTORY / FINISHER EFFECTS =====================
   {
     id: "victory_gold_fireworks",
@@ -3092,6 +3129,37 @@ var COSMETICS_CATALOG = [
     secondaryColor: "#FDE047",
     nameplateStyle: "solar_ember"
   },
+  // ---- New Festive & Floral Luxury Nameplates (720 - 880 xu) ----
+  {
+    id: "nameplate_velvet_frost",
+    name: "B\u1EA3ng T\xEAn: \u0110\xEAm Tuy\u1EBFt Chu\xF4ng V\xE0ng",
+    category: "nameplate",
+    price: 720,
+    description: "N\u1EC1n nhung xanh \u0111\xEAm ph\u1EE7 tuy\u1EBFt r\u01A1i nh\u1EB9, c\xE0nh th\xF4ng b\u0103ng s\u01B0\u01A1ng v\xE0 \xE1nh \u0111\xE8n bokeh v\xE0ng \u1EA5m. 0% PvP.",
+    primaryColor: "#FDE68A",
+    secondaryColor: "#34D399",
+    nameplateStyle: "velvet_frost"
+  },
+  {
+    id: "nameplate_holly_ribbon",
+    name: "B\u1EA3ng T\xEAn: N\u01A1 \u0110\u1ECF Gi\xE1ng Sinh",
+    category: "nameplate",
+    price: 780,
+    description: "N\u1EC1n xanh th\xF4ng tr\u1EA7m \u1EA5m v\u1EDBi n\u01A1 ruy b\u0103ng \u0111\u1ECF l\u1EE5a u\u1ED1n l\u01B0\u1EE3n, nh\xE1nh l\xE1 nh\u1EF1a ru\u1ED3i, qu\u1EA3 m\u1ECDng \u0111\u1ECF v\xE0 \xE1nh sao v\xE0ng. 0% PvP.",
+    primaryColor: "#EF4444",
+    secondaryColor: "#22C55E",
+    nameplateStyle: "holly_ribbon"
+  },
+  {
+    id: "nameplate_moonlit_petals",
+    name: "B\u1EA3ng T\xEAn: C\xE1nh Hoa \xC1nh Tr\u0103ng",
+    category: "nameplate",
+    price: 880,
+    description: "N\u1EC1n \u0111\xEAm o\u1EA3i h\u01B0\u01A1ng huy\u1EC1n b\xED v\u1EDBi nh\u1EEFng c\xE1nh hoa tr\u1EAFng ph\xE1t s\xE1ng b\u1ED3ng b\u1EC1nh v\xE0 tinh t\xFA l\u1EA5p l\xE1nh. 0% PvP.",
+    primaryColor: "#F5F3FF",
+    secondaryColor: "#C4B5FD",
+    nameplateStyle: "moonlit_petals"
+  },
   // ===================== EXCLUSIVE ACHIEVEMENT COSMETICS (NOT COUNTED IN THE 30 SHOP ITEMS) =====================
   {
     id: EXCLUSIVE_MYTHICAL_FRAME_ID,
@@ -3201,6 +3269,31 @@ var BOSS_NO_HP_LOST_RP_BONUS = {
 function getBossWinRankPoints(difficulty, noHpLost) {
   const key = difficulty && difficulty in BOSS_WIN_RP_BY_DIFFICULTY ? difficulty : "normal";
   return BOSS_WIN_RP_BY_DIFFICULTY[key] + (noHpLost ? BOSS_NO_HP_LOST_RP_BONUS[key] : 0);
+}
+var BOT_LOSS_RP_BY_DIFFICULTY = {
+  easy: 0,
+  normal: -3,
+  hard: -6,
+  expert: -10
+};
+function getBotLossRankPoints(difficulty, totalRounds) {
+  const key = difficulty && difficulty in BOT_LOSS_RP_BY_DIFFICULTY ? difficulty : "normal";
+  const base = BOT_LOSS_RP_BY_DIFFICULTY[key];
+  if (base >= 0) return 0;
+  return -Math.max(1, Math.round(Math.abs(base) * getBotRpFormatMultiplier(totalRounds)));
+}
+var BOSS_LOSS_RP_BY_DIFFICULTY = {
+  easy: -5,
+  normal: -15,
+  hard: -30,
+  expert: -50
+};
+function getBossLossRankPoints(difficulty, totalRounds) {
+  const key = difficulty && difficulty in BOSS_LOSS_RP_BY_DIFFICULTY ? difficulty : "normal";
+  const base = BOSS_LOSS_RP_BY_DIFFICULTY[key];
+  const rounds = Number.isFinite(totalRounds) ? Math.floor(Number(totalRounds)) : 1;
+  const mult = rounds >= 4 ? BOT_RP_FORMAT_MULTIPLIER.bo5 : 1;
+  return -Math.max(1, Math.round(Math.abs(base) * mult));
 }
 var TITLES_CATALOG = [
   {
@@ -8084,10 +8177,10 @@ function recordServerValidatedMatchResult(user, input) {
     } else {
       rankDelta = 0;
     }
-  } else if (mode === "boss" && input.won) {
-    rankDelta = getBossWinRankPoints(input.botDifficulty, Boolean(input.bossNoHpLost));
-  } else if (mode === "vs_bot" && input.won && input.botDifficulty && input.botDifficulty !== "easy") {
-    rankDelta = getBotWinRankPoints(input.botDifficulty, input.totalRounds);
+  } else if (mode === "boss") {
+    rankDelta = input.won ? getBossWinRankPoints(input.botDifficulty, Boolean(input.bossNoHpLost)) : getBossLossRankPoints(input.botDifficulty, input.totalRounds);
+  } else if (mode === "vs_bot" && input.botDifficulty && input.botDifficulty !== "easy") {
+    rankDelta = input.won ? getBotWinRankPoints(input.botDifficulty, input.totalRounds) : getBotLossRankPoints(input.botDifficulty, input.totalRounds);
   }
   if (rankDelta !== 0) {
     user.rankPoints = Math.max(0, user.rankPoints + rankDelta);
@@ -18904,6 +18997,7 @@ var RollbackNetcode = class {
     }
     this.pendingInputs.push({
       seq,
+      at: typeof performance !== "undefined" ? performance.now() : Date.now(),
       dt: Math.min(0.05, Math.max(8e-3, dt)),
       flags: { ...flags },
       facing
@@ -18947,10 +19041,16 @@ var RollbackNetcode = class {
    * Drops confirmed inputs, replays any unacknowledged inputs, and stores a
    * smooth visual error offset if misprediction exceeds threshold.
    */
-  reconcileLocalFighter(fighterIndex, currentPredictedX, currentPredictedY, authX, authY, authVx, authVy, authGrounded, authAckSeq, localFighter, groundY, worldWidth, gravityScale) {
+  reconcileLocalFighter(fighterIndex, currentPredictedX, currentPredictedY, authX, authY, authVx, authVy, authGrounded, authAckSeq, localFighter, groundY, worldWidth, gravityScale, rttMs) {
     if (typeof authAckSeq === "number" && authAckSeq >= 0) {
       this.lastConfirmedSeq = Math.max(this.lastConfirmedSeq, authAckSeq);
-      this.pendingInputs = this.pendingInputs.filter((p) => p.seq > this.lastConfirmedSeq);
+      const nowT = typeof performance !== "undefined" ? performance.now() : Date.now();
+      const hasRtt = typeof rttMs === "number" && Number.isFinite(rttMs) && rttMs > 0;
+      const cutoff = nowT - (hasRtt ? Math.min(400, rttMs) : 0);
+      this.pendingInputs = this.pendingInputs.filter((p) => {
+        if (p.seq < this.lastConfirmedSeq) return false;
+        return hasRtt ? p.at > cutoff : p.seq > this.lastConfirmedSeq;
+      });
     } else if (this.pendingInputs.length > 6) {
       this.pendingInputs.splice(0, this.pendingInputs.length - 3);
     }
@@ -19331,6 +19431,9 @@ var GameEngine = class _GameEngine {
     this.lastGuestReplayPerf = 0;
     this.lastSnapshotRecvPerf = 0;
     this.snapshotIntervalEma = 0.033;
+    // Snapshot buffer for smooth remote-fighter interpolation (guest side)
+    this.snapBuf = [];
+    this.clockOff = null;
     this.guestFighterTargets = [];
     this.zones = [];
     this.minions = [];
@@ -19437,7 +19540,7 @@ var GameEngine = class _GameEngine {
           if (this.isOnlineHost && this.onHostSnapshot && !this.isMatchOver) {
             this.hostSnapshotAccum += dt;
             if (this.pendingNetEvents.length > 0 || this.hostSnapshotAccum >= 0.031) {
-              this.hostSnapshotAccum = 0;
+              this.hostSnapshotAccum = Math.max(0, this.hostSnapshotAccum - 1 / 30);
               this.onHostSnapshot(this.exportNetSnapshot());
             }
           }
@@ -20273,7 +20376,9 @@ var GameEngine = class _GameEngine {
     this.destroyed = false;
     if (this.isHeadless) {
       this.lastTimestamp = performance.now();
-      this.serverTickTimer = setInterval(() => {
+      const TICK_MS = 1e3 / 60;
+      let nextDeadline = performance.now() + TICK_MS;
+      const tick = () => {
         if (this.destroyed) return;
         const now = performance.now();
         const rawDt = (now - this.lastTimestamp) / 1e3;
@@ -20285,7 +20390,7 @@ var GameEngine = class _GameEngine {
             if (this.isOnlineHost && this.onHostSnapshot && !this.isMatchOver) {
               this.hostSnapshotAccum += dt;
               if (this.pendingNetEvents.length > 0 || this.hostSnapshotAccum >= 0.031) {
-                this.hostSnapshotAccum = 0;
+                this.hostSnapshotAccum = Math.max(0, this.hostSnapshotAccum - 1 / 30);
                 this.onHostSnapshot(this.exportNetSnapshot());
               }
             }
@@ -20293,7 +20398,13 @@ var GameEngine = class _GameEngine {
         } catch (err) {
           console.error("Server GameEngine tick recovered:", err);
         }
-      }, 16);
+        if (this.destroyed) return;
+        nextDeadline += TICK_MS;
+        const after = performance.now();
+        if (nextDeadline < after - TICK_MS * 3) nextDeadline = after + TICK_MS;
+        this.serverTickTimer = setTimeout(tick, Math.max(1, nextDeadline - after));
+      };
+      this.serverTickTimer = setTimeout(tick, TICK_MS);
       return;
     }
     if (!this.isDemo) {
@@ -20743,7 +20854,7 @@ var GameEngine = class _GameEngine {
       this.rafId = null;
     }
     if (this.serverTickTimer !== null) {
-      clearInterval(this.serverTickTimer);
+      clearTimeout(this.serverTickTimer);
       this.serverTickTimer = null;
     }
     if (!this.isHeadless && typeof window !== "undefined") {
@@ -21117,7 +21228,7 @@ var GameEngine = class _GameEngine {
     const r2 = (n) => Math.round(n * 100) / 100;
     return {
       t: 0,
-      globalTime: r2(this.globalTime),
+      globalTime: Math.round(this.globalTime * 1e3) / 1e3,
       weather: this.weather,
       roundIntroTimer: r2(this.roundIntroTimer),
       roundEndTimer: r2(this.roundEndTimer),
@@ -21372,6 +21483,22 @@ var GameEngine = class _GameEngine {
       }
     }
     this.lastSnapshotRecvPerf = nowPerf;
+    {
+      const last = this.snapBuf[this.snapBuf.length - 1];
+      if (last && snapshot.globalTime < last.t - 0.05) {
+        this.snapBuf.length = 0;
+        this.clockOff = null;
+      }
+      const off = nowPerf / 1e3 - snapshot.globalTime;
+      if (this.clockOff === null) this.clockOff = off;
+      else if (off < this.clockOff) this.clockOff += (off - this.clockOff) * 0.3;
+      else this.clockOff += (off - this.clockOff) * 0.02;
+      this.snapBuf.push({
+        t: snapshot.globalTime,
+        fs: snapshot.fighters.map((n) => ({ x: n.x, y: n.y, vx: n.vx, vy: n.vy, grounded: n.grounded }))
+      });
+      if (this.snapBuf.length > 12) this.snapBuf.shift();
+    }
     let urgentHudEmit = roundChanged || snapshot.isMatchOver;
     const count = Math.min(snapshot.fighters.length, this.fighters.length);
     for (let i = 0; i < count; i++) {
@@ -21402,6 +21529,7 @@ var GameEngine = class _GameEngine {
         );
       }
       const dist = Math.hypot(nf.x - f.x, nf.y - f.y);
+      let localKeepsOwnVx = false;
       this.guestFighterTargets[i] = {
         x: nf.x,
         y: nf.y,
@@ -21425,10 +21553,20 @@ var GameEngine = class _GameEngine {
           f,
           this.map.groundY,
           this.map.worldWidth,
-          1
+          1,
+          this.localRttMs
         );
-        f.x = reconciled.x;
-        f.y = reconciled.y;
+        const predictingLocal = this.roundIntroTimer <= 0 && this.roundEndTimer <= 0 && !this.isMatchOver && nf.hp > 0 && !((nf.stunTimer ?? 0) > 0 || (nf.freezeTimer ?? 0) > 0 || (nf.timeStopTimer ?? 0) > 0 || (nf.rootTimer ?? 0) > 0);
+        localKeepsOwnVx = predictingLocal;
+        const cex = reconciled.x - f.x;
+        const cey = reconciled.y - f.y;
+        if (!predictingLocal || Math.hypot(cex, cey) > 90) {
+          f.x = reconciled.x;
+          f.y = reconciled.y;
+        } else {
+          f.x += cex * 0.2;
+          f.y += cey * 0.2;
+        }
       } else if (dist > 150) {
         f.x = nf.x;
         f.y = nf.y;
@@ -21444,7 +21582,7 @@ var GameEngine = class _GameEngine {
       f.reviveProgress = nf.reviveProgress ?? 0;
       f.bossPhase = nf.bossPhase ?? (f.def.id === RAID_BOSS_ID ? 1 : f.bossPhase);
       f.isEnraged = Boolean(nf.isEnraged);
-      f.vx = nf.vx;
+      if (!localKeepsOwnVx) f.vx = nf.vx;
       f.vy = nf.vy;
       f.facing = nf.facing;
       f.grounded = nf.grounded;
@@ -21806,18 +21944,71 @@ var GameEngine = class _GameEngine {
     const nowPerf = performance.now();
     const posAlpha = 1 - Math.exp(-46 * dt);
     const maxExtrap = Math.min(0.085, Math.max(0.045, this.snapshotIntervalEma * 1.75));
+    const interpDelay = Math.min(0.15, Math.max(0.075, this.snapshotIntervalEma * 2.5));
+    const buf = this.snapBuf;
+    let ia = -1;
+    let interpU = 0;
+    let interpOk = false;
+    let beyondLast = 0;
+    if (buf.length >= 2 && this.clockOff !== null) {
+      const renderT = nowPerf / 1e3 - this.clockOff - interpDelay;
+      const lastT = buf[buf.length - 1].t;
+      if (renderT >= lastT) {
+        ia = buf.length - 1;
+        beyondLast = Math.min(0.05, renderT - lastT);
+        interpOk = true;
+      } else if (renderT >= buf[0].t) {
+        for (let k = buf.length - 2; k >= 0; k--) {
+          if (buf[k].t <= renderT) {
+            ia = k;
+            const span = buf[k + 1].t - buf[k].t;
+            interpU = span > 1e-4 ? Math.min(1, Math.max(0, (renderT - buf[k].t) / span)) : 1;
+            interpOk = true;
+            break;
+          }
+        }
+      }
+    }
+    const smoothA = 1 - Math.exp(-40 * dt);
     for (let i = 0; i < this.fighters.length; i++) {
       const f = this.fighters[i];
       const tgt = this.guestFighterTargets[i];
       if (tgt && !(isPlayingGuest && i === localIdx)) {
-        const extrapSec = Math.min(maxExtrap, Math.max(0, (nowPerf - tgt.receivedAt) / 1e3));
-        const targetX = Math.max(25, Math.min(this.map.worldWidth - 25, tgt.x + tgt.vx * extrapSec));
-        const targetY = tgt.grounded && tgt.vy >= 0 ? tgt.y : Math.min(
-          this.map.groundY,
-          tgt.y + tgt.vy * extrapSec + 550 * extrapSec * extrapSec
-        );
-        f.x += (targetX - f.x) * posAlpha;
-        f.y += (targetY - f.y) * posAlpha;
+        if (interpOk && ia >= 0) {
+          const A = buf[ia].fs[i];
+          const B = ia + 1 < buf.length ? buf[ia + 1].fs[i] : A;
+          if (A && B) {
+            let tx;
+            let ty;
+            if (ia + 1 >= buf.length) {
+              tx = A.x + A.vx * beyondLast;
+              ty = A.grounded && A.vy >= 0 ? A.y : Math.min(this.map.groundY, A.y + A.vy * beyondLast);
+            } else if (Math.hypot(B.x - A.x, B.y - A.y) > 200) {
+              tx = interpU > 0.5 ? B.x : A.x;
+              ty = interpU > 0.5 ? B.y : A.y;
+            } else {
+              tx = A.x + (B.x - A.x) * interpU;
+              ty = A.y + (B.y - A.y) * interpU;
+            }
+            tx = Math.max(25, Math.min(this.map.worldWidth - 25, tx));
+            if (Math.hypot(tx - f.x, ty - f.y) > 150) {
+              f.x = tx;
+              f.y = ty;
+            } else {
+              f.x += (tx - f.x) * smoothA;
+              f.y += (ty - f.y) * smoothA;
+            }
+          }
+        } else {
+          const extrapSec = Math.min(maxExtrap, Math.max(0, (nowPerf - tgt.receivedAt) / 1e3));
+          const targetX = Math.max(25, Math.min(this.map.worldWidth - 25, tgt.x + tgt.vx * extrapSec));
+          const targetY = tgt.grounded && tgt.vy >= 0 ? tgt.y : Math.min(
+            this.map.groundY,
+            tgt.y + tgt.vy * extrapSec + 550 * extrapSec * extrapSec
+          );
+          f.x += (targetX - f.x) * posAlpha;
+          f.y += (targetY - f.y) * posAlpha;
+        }
       }
       f.animTime += dt;
       f.hitFlashTimer = Math.max(0, f.hitFlashTimer - dt);
@@ -32113,7 +32304,7 @@ var GameEngine = class _GameEngine {
 
 // server.ts
 var isDevRuntime = process.argv.includes("--dev");
-var PORT = isDevRuntime ? Number(process.env.PORT || 3e3) || 3e3 : Number(process.env.PORT || process.env.SERVER_PORT || 25571) || 25571;
+var PORT = isDevRuntime ? Number(process.env.PORT || 3e3) || 3e3 : Number(process.env.PORT || process.env.SERVER_PORT || 3e3) || 3e3;
 var ROOM_IDLE_TTL_MS = 15 * 60 * 1e3;
 var RECONNECT_GRACE_MS = 20 * 1e3;
 var ALLOWED_CHARS = /* @__PURE__ */ new Set([

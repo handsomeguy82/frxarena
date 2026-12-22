@@ -5,7 +5,16 @@ import { sanitizeBossDaily } from '../src/game/bossDaily';
 import { CHARACTERS } from '../src/game/characters';
 import { sanitizeEquippedCosmetic, sanitizeOwnedCosmetics } from '../src/game/cosmetics';
 import { createInitialMissionState, syncMissionPeriods } from '../src/game/missions';
-import { getTitleById, RANK_BALANCE } from '../src/game/ranks';
+import {
+  applyRankThresholds,
+  DEFAULT_RANK_THRESHOLDS,
+  getRankThresholds,
+  getTitleById,
+  RANK_BALANCE,
+  sanitizeRankThresholds,
+} from '../src/game/ranks';
+import type { RankThresholdsConfig } from '../src/game/ranks';
+import { getDailyPeriodKey } from '../src/game/missions';
 import { sanitizeEquippedSkins, sanitizeOwnedSkins, sanitizeShowcaseSkins } from '../src/game/skins';
 import {
   ACCESSORIES,
@@ -17,10 +26,14 @@ import {
 } from '../src/game/shopData';
 import { STARTER_CHARACTER_IDS } from '../src/game/storage';
 import type {
+  ActiveBoostsState,
   CharacterMatchSummary,
   CharacterUpgradeProgress,
   ComboHighlightClip,
   BossDailyState,
+  DailyShopItemId,
+  DailyShopItemState,
+  DailyShopState,
   DailyWheelHistoryEntry,
   DailyWheelState,
   LeaderboardCategory,
@@ -28,6 +41,7 @@ import type {
   LeaderboardPeriod,
   MissionState,
   PlayerStats,
+  ProfileVisibility,
   PublicPlayerProfile,
   RecentMatchSummary,
   WhatsNewGiftCodeEntry,
@@ -61,6 +75,11 @@ export interface DbUser {
   coins: number;
   rankPoints: number;
   profileHidden: boolean;
+  profileVisibility?: ProfileVisibility;
+  isBanned?: boolean;
+  banReason?: string;
+  bannedAt?: number;
+  activeBoosts?: ActiveBoostsState;
   equippedTitle: string;
   unlockedTitles: string[];
   ownedSkins: string[];
@@ -139,6 +158,8 @@ interface DbFile {
   whatsNew?: WhatsNewPayload;
   customWhatsNewEnabled?: boolean;
   adminUserId?: string | null;
+  rankThresholds?: RankThresholdsConfig;
+  dailyShop?: DailyShopState;
 }
 
 export const DEFAULT_WHATS_NEW_GIFTCODES: WhatsNewGiftCodeEntry[] = [
@@ -147,45 +168,49 @@ export const DEFAULT_WHATS_NEW_GIFTCODES: WhatsNewGiftCodeEntry[] = [
 ];
 
 export const DEFAULT_WHATS_NEW: WhatsNewPayload = {
-  version: 'UPDATE 9',
-  subtitle: 'Nhân vật Ryu • Cosmetic 0% PvP • Slot Phụ Kiện • Cân bằng Buff Skin ≤ 5%',
+  version: 'UPDATE 11',
+  subtitle: 'Shop Ngày • Nhiệm Vụ Thông Minh • Vòng Quay Vé Gacha • Bot Nổi Điên • Khoe Mythical Cầu Vồng',
   updatedAt: 0,
   sections: [
     {
-      badge: 'NHÂN VẬT MỚI',
+      badge: 'SHOP NGÀY & GACHA',
       badgeColor: 'rose',
-      title: 'Nhân vật mới: Ryu (Ishigori Ryu · Jujutsu Kaisen)',
+      title: 'Shop Ngày Đồng Bộ Toàn Server & Khoe Skin Mythical Cầu Vồng',
       items: [
-        'Nội tại Quá Nhiệt: Đồng hồ 0–100% bên phải nhân vật. Khi quá nhiệt khóa Chiêu 1 & 3; nhảy 2 lần rồi đánh thường trên không hiện "tạo dáng nice!" (-60% nhiệt, 1s); đạt 100% tự rút lược chải tóc về 0% (2.25s).',
-        'Chiêu 1 (Granite Blast): Tap 25 sát thương / Hold 50 sát thương (tích lực 1.1s), hồi 0.5s, gây choáng, phá block (+20% nhiệt).',
-        'Chiêu 2 (Unsatisfied): Tốc biến ra đằng sau đấm 2 phát, hất tung lên trời rồi nhảy lên đấm 1 cú sét (1s, tổng 200 sát thương, choáng full, phá block, hồi 10s).',
-        'Chiêu 3 (Appetizer): Bắn 3 tia Granite Blast ngang về phía trước (26 sát thương/tia, gây choáng, hồi 8s, có thể chặn, +30% nhiệt). Nộ: tia năng lượng cực rộng 3s rồi đẩy nhiệt lên 100%.',
+        'Shop Ngày mới bán 2 vật phẩm mỗi ngày với số lượng ngẫu nhiên 5–10 (mua sẽ trừ tồn kho trực tiếp cho toàn server): Boost May Mắn (+10% Gacha, 10 phút) & Boost Coin (+25% Xu trận, 10 phút) — mua nhiều cộng dồn thời gian.',
+        'Vòng Quay May Mắn hàng ngày đổi toàn bộ phần thưởng sang 100% Vé Gacha Skin (1–10 Vé).',
+        'Thêm nút Khoe Bạn Bè khi quay trúng skin Legend hoặc Mythical; skin Mythical có hiệu ứng glint ánh xạ cầu vồng.',
       ],
     },
     {
-      badge: 'COSMETIC · 0% PVP',
+      badge: 'NHIỆM VỤ & THÀNH TỰU',
       badgeColor: 'sky',
-      title: 'Cosmetic Thuần Túy & 12 Hiệu Ứng/Khung Hồ Sơ Discord',
+      title: 'Nhiệm Vụ Thông Minh (10 Ngày / 20 Tuần) & 4 Danh Hiệu Mới',
       items: [
-        'Cửa hàng Trang Trí mua hoàn toàn bằng xu: khung & hiệu ứng hồ sơ, hiệu ứng chiến thắng và đổi model nhân vật — cam kết không ảnh hưởng chỉ số PvP.',
-        'Bổ sung 12 mẫu khung & hiệu ứng hồ sơ động lấy cảm hứng từ Discord (Sakura, Cosmic, Tai Mèo Neon, Angel Halo, Devil Horns, Cyberpunk Glitch, Lightning, Aurora, Fire Aura, Dragon, Butterfly, Nitro Prism).',
+        'Thêm 50 nhiệm vụ tuần mới (cày 3–4 ngày): thời gian chơi (3 tiếng), block sát thương (100–300), damage gây ra (30k–50k), đánh Boss, kill Bot và đấu Online.',
+        'Thưởng Xu & Vé Gacha tuần tăng x1.3; nhiệm vụ yêu cầu dùng tướng tự động lọc thông minh theo nhân vật bạn đã sở hữu.',
+        'Cân bằng lại Thành Tựu nhẹ nhàng hơn (không hardcore) và bổ sung 4 danh hiệu mới: Cựu Binh Đấu Trường, Kẻ Đi Bão, Ngôi Sao May Mắn, Chỉ Huy Raid.',
       ],
     },
     {
-      badge: 'SLOT PHỤ KIỆN',
+      badge: 'CÂN BẰNG BOT & RAID',
       badgeColor: 'emerald',
-      title: 'Mở Rộng Slot Phụ Kiện (Tối Đa 4 Slot) & Cân Bằng Mới',
+      title: 'Buff Co-op Raid Boss, Bot Mới & Sự Kiện Chống Cày Trận 21',
       items: [
-        'Mặc định 2 slot ban đầu, nâng cấp lần 1 (2→3) tốn 1.000 xu và lần 2 (3→4) tốn 2.000 xu.',
-        'Mỗi phụ kiện đều có mặt mạnh và mặt yếu hiển thị rõ trong Shop và cấu hình trận đấu.',
+        'Chơi Co-op Raid Boss cùng bạn bè được buff +10% đủ cả 7 chỉ số cho mỗi người bạn trong đội.',
+        'Chỉnh chỉ số Bot: Easy (-25% HP/DMG/Speed/Nhảy, +25% CD) • Normal (+10% / -10% CD) • Hard (+15% / -15% CD) • Expert (+20% / -20% CD).',
+        'Ép Bot dùng 1 tướng liên tục 20 ván → trận 21 Bot sẽ NỔI ĐIÊN kèm thoại đặc biệt (x2 HP, x2 DMG, giảm nửa CD). Thắng được thì tướng đó bị cấm cho Bot trong 1 giờ.',
+        'Cân bằng Tù và khai cuộc: chỉ cho 40% Nộ khởi đầu ở Lv.10.',
       ],
     },
     {
-      badge: 'CÂN BẰNG SKIN',
+      badge: 'RIÊNG TƯ & QUẢN TRỊ',
       badgeColor: 'amber',
-      title: 'Cân Bằng Buff Skin (Giới Hạn Chênh Lệch 5%)',
+      title: 'Hồ Sơ Chỉ Bạn Bè, Chỉnh Mốc RP Rank & Ban/Unban',
       items: [
-        'Giảm mức buff của toàn bộ skin và giới hạn độ chênh lệch tối đa giữa các skin còn 5% (Common 1%, Rare 2%, Epic 3%, Legendary 4%, Mythical 5%).',
+        'Thêm chế độ riêng tư 3 mức cho hồ sơ: Công khai / Chỉ bạn bè được xem / Riêng tư.',
+        'Admin có thể chỉnh mức RP tối thiểu cho từng hạng (VD: Vàng = 1.000 RP) đồng bộ ngay toàn server.',
+        'Bổ sung tính năng Ban / Unban tài khoản; người chơi bị khóa sẽ thấy thông báo lý do rõ ràng.',
       ],
     },
   ],
@@ -336,6 +361,8 @@ function serializeGlobalPart(): string {
       whatsNew: dbState.whatsNew ?? DEFAULT_WHATS_NEW,
       customWhatsNewEnabled: Boolean(dbState.customWhatsNewEnabled),
       adminUserId: dbState.adminUserId || null,
+      rankThresholds: dbState.rankThresholds ?? getRankThresholds(),
+      dailyShop: dbState.dailyShop ?? ensureDailyShopFresh(undefined),
     },
     null,
     2
@@ -703,7 +730,24 @@ function rebuildIndexes(): void {
         : [],
       coins: Number.isFinite(rawUser.coins) ? Math.max(0, Math.floor(rawUser.coins)) : 120,
       rankPoints: Number.isFinite(rawUser.rankPoints) ? Math.max(0, Math.floor(rawUser.rankPoints)) : RANK_BALANCE.INITIAL_POINTS,
-      profileHidden: Boolean(rawUser.profileHidden),
+      profileHidden: Boolean(rawUser.profileHidden || rawUser.profileVisibility === 'private'),
+      profileVisibility:
+        rawUser.profileVisibility === 'public' ||
+        rawUser.profileVisibility === 'friends' ||
+        rawUser.profileVisibility === 'private'
+          ? rawUser.profileVisibility
+          : rawUser.profileHidden
+            ? 'private'
+            : 'public',
+      isBanned: Boolean(rawUser.isBanned),
+      banReason: typeof rawUser.banReason === 'string' ? rawUser.banReason.slice(0, 200) : '',
+      bannedAt: Number.isFinite(rawUser.bannedAt) ? Number(rawUser.bannedAt) : undefined,
+      activeBoosts: {
+        luckUntil: Number.isFinite(rawUser.activeBoosts?.luckUntil) ? Math.max(0, Number(rawUser.activeBoosts?.luckUntil)) : 0,
+        coinUntil: Number.isFinite(rawUser.activeBoosts?.coinUntil) ? Math.max(0, Number(rawUser.activeBoosts?.coinUntil)) : 0,
+        damageUntil: Number.isFinite(rawUser.activeBoosts?.damageUntil) ? Math.max(0, Number(rawUser.activeBoosts?.damageUntil)) : 0,
+        regenUntil: Number.isFinite(rawUser.activeBoosts?.regenUntil) ? Math.max(0, Number(rawUser.activeBoosts?.regenUntil)) : 0,
+      },
       equippedTitle,
       unlockedTitles,
       ownedSkins,
@@ -946,6 +990,8 @@ function rebuildIndexes(): void {
       typeof dbState.adminUserId === 'string' && dbState.adminUserId.trim()
         ? dbState.adminUserId.trim()
         : null,
+    rankThresholds: applyRankThresholds(dbState.rankThresholds ?? DEFAULT_RANK_THRESHOLDS),
+    dailyShop: ensureDailyShopFresh(dbState.dailyShop),
   };
 }
 
@@ -1009,6 +1055,8 @@ function parseDbPayload(raw: string): DbFile | null {
       typeof parsed.adminUserId === 'string' && parsed.adminUserId.trim()
         ? parsed.adminUserId.trim()
         : null,
+    rankThresholds: sanitizeRankThresholds(parsed.rankThresholds),
+    dailyShop: parsed.dailyShop && typeof parsed.dailyShop === 'object' ? parsed.dailyShop : undefined,
   };
 }
 
@@ -1100,6 +1148,8 @@ function loadFromSplitFiles(): DbFile | null {
       typeof g.adminUserId === 'string' && g.adminUserId.trim()
         ? g.adminUserId.trim()
         : null,
+    rankThresholds: sanitizeRankThresholds(g.rankThresholds),
+    dailyShop: g.dailyShop && typeof g.dailyShop === 'object' ? g.dailyShop : undefined,
   };
 }
 
@@ -1169,6 +1219,7 @@ export function loadDb(): void {
     writePermanentAdminId(dbState.adminUserId.trim());
   }
 
+  dbState.rankThresholds = applyRankThresholds(dbState.rankThresholds ?? DEFAULT_RANK_THRESHOLDS);
   rebuildIndexes();
   if (migratedLegacy) dirty = true;
   if (dirty) {
@@ -1382,6 +1433,10 @@ export async function createUser(username: string, password: string): Promise<Db
     coins: 120,
     rankPoints: RANK_BALANCE.INITIAL_POINTS,
     profileHidden: false,
+    profileVisibility: 'public',
+    isBanned: false,
+    banReason: '',
+    activeBoosts: { luckUntil: 0, coinUntil: 0, damageUntil: 0, regenUntil: 0 },
     equippedTitle: 'title_rookie',
     unlockedTitles: ['title_rookie'],
     ownedSkins: [],
@@ -1856,6 +1911,179 @@ export function consumeMatchVerificationToken(token: string, userId?: string): b
   return true;
 }
 
+const DAILY_BOOST_DURATION_MS = 3 * 60 * 1000;
+const DAILY_SHOP_PRICE = 1000;
+
+const DAILY_SHOP_CATALOG: Omit<DailyShopItemState, 'stock' | 'initialStock'>[] = [
+  {
+    id: 'boost_luck_10m',
+    name: 'Boost May Mắn (+10%)',
+    description: 'Tăng +10% tỷ lệ ra Rare/Legend/Mythical khi quay Gacha trong 3 phút. Mua nhiều sẽ cộng dồn thời gian.',
+    price: DAILY_SHOP_PRICE,
+    durationMs: DAILY_BOOST_DURATION_MS,
+    bonusPct: 10,
+  },
+  {
+    id: 'boost_coin_10m',
+    name: 'Boost Coin (+25%)',
+    description: 'Tăng +25% xu nhận được từ mọi nguồn trận đấu trong 3 phút. Mua nhiều sẽ cộng dồn thời gian.',
+    price: DAILY_SHOP_PRICE,
+    durationMs: DAILY_BOOST_DURATION_MS,
+    bonusPct: 25,
+  },
+  {
+    id: 'boost_damage_3m',
+    name: 'Bình Tăng Damage (+25%)',
+    description: 'Tăng +25% sát thương gây ra trong trận đấu (Bot, Boss, Raid, Online) trong 3 phút. Mua nhiều sẽ cộng dồn thời gian.',
+    price: DAILY_SHOP_PRICE,
+    durationMs: DAILY_BOOST_DURATION_MS,
+    bonusPct: 25,
+  },
+  {
+    id: 'boost_regen_3m',
+    name: 'Bình Hồi Máu/s (+25%)',
+    description: 'Tăng +25% lượng hồi máu mỗi giây trong trận đấu (Bot, Boss, Raid, Online) trong 3 phút. Mua nhiều sẽ cộng dồn thời gian.',
+    price: DAILY_SHOP_PRICE,
+    durationMs: DAILY_BOOST_DURATION_MS,
+    bonusPct: 25,
+  },
+];
+
+function randomDailyStock(): number {
+  return 5 + Math.floor(Math.random() * 6); // 5..10
+}
+
+function ensureDailyShopFresh(existing?: DailyShopState): DailyShopState {
+  const today = getDailyPeriodKey();
+  const isSameDay = existing && existing.date === today && Array.isArray(existing.items);
+  if (isSameDay) {
+    const existingById = new Map<string, DailyShopItemState>();
+    for (const item of existing.items) {
+      if (item && typeof item.id === 'string') {
+        existingById.set(item.id, item);
+      }
+    }
+    const alreadySynced =
+      existing.items.length === DAILY_SHOP_CATALOG.length &&
+      DAILY_SHOP_CATALOG.every((def) => {
+        const cur = existingById.get(def.id);
+        return (
+          cur &&
+          cur.price === def.price &&
+          cur.durationMs === def.durationMs &&
+          cur.name === def.name &&
+          cur.description === def.description &&
+          cur.bonusPct === def.bonusPct
+        );
+      });
+    if (alreadySynced) {
+      return existing;
+    }
+    return {
+      date: today,
+      items: DAILY_SHOP_CATALOG.map((def) => {
+        const prev = existingById.get(def.id);
+        if (prev && Number.isFinite(prev.stock) && Number.isFinite(prev.initialStock)) {
+          return {
+            ...def,
+            stock: Math.max(0, Math.floor(prev.stock)),
+            initialStock: Math.max(1, Math.floor(prev.initialStock)),
+          };
+        }
+        const stock = randomDailyStock();
+        return {
+          ...def,
+          stock,
+          initialStock: stock,
+        };
+      }),
+    };
+  }
+  return {
+    date: today,
+    items: DAILY_SHOP_CATALOG.map((def) => {
+      const stock = randomDailyStock();
+      return {
+        ...def,
+        stock,
+        initialStock: stock,
+      };
+    }),
+  };
+}
+
+export function getDailyShopState(): DailyShopState {
+  const fresh = ensureDailyShopFresh(dbState.dailyShop);
+  if (fresh !== dbState.dailyShop) {
+    dbState.dailyShop = fresh;
+    scheduleSave();
+  }
+  return {
+    date: fresh.date,
+    items: fresh.items.map((item) => ({ ...item })),
+  };
+}
+
+export function buyDailyShopItem(
+  user: DbUser,
+  itemId: DailyShopItemId
+): { ok: true; shop: DailyShopState; item: DailyShopItemState } | { ok: false; error: string } {
+  const shop = ensureDailyShopFresh(dbState.dailyShop);
+  dbState.dailyShop = shop;
+  const item = shop.items.find((i) => i.id === itemId);
+  if (!item) {
+    return { ok: false, error: 'Sản phẩm không tồn tại trong Shop ngày.' };
+  }
+  if (item.stock <= 0) {
+    return { ok: false, error: `${item.name} đã hết hàng hôm nay!` };
+  }
+  if (user.coins < item.price) {
+    return {
+      ok: false,
+      error: `Không đủ xu (cần ${item.price.toLocaleString()} xu, hiện có ${user.coins.toLocaleString()} xu).`,
+    };
+  }
+  user.coins -= item.price;
+  item.stock = Math.max(0, item.stock - 1);
+  const now = Date.now();
+  const prevBoosts = user.activeBoosts || {
+    luckUntil: 0,
+    coinUntil: 0,
+    damageUntil: 0,
+    regenUntil: 0,
+  };
+  if (item.id === 'boost_luck_10m') {
+    const base = Math.max(now, prevBoosts.luckUntil || 0);
+    user.activeBoosts = { ...prevBoosts, luckUntil: base + item.durationMs };
+  } else if (item.id === 'boost_coin_10m') {
+    const base = Math.max(now, prevBoosts.coinUntil || 0);
+    user.activeBoosts = { ...prevBoosts, coinUntil: base + item.durationMs };
+  } else if (item.id === 'boost_damage_3m') {
+    const base = Math.max(now, prevBoosts.damageUntil || 0);
+    user.activeBoosts = { ...prevBoosts, damageUntil: base + item.durationMs };
+  } else if (item.id === 'boost_regen_3m') {
+    const base = Math.max(now, prevBoosts.regenUntil || 0);
+    user.activeBoosts = { ...prevBoosts, regenUntil: base + item.durationMs };
+  }
+  scheduleSave();
+  return {
+    ok: true,
+    shop: getDailyShopState(),
+    item: { ...item },
+  };
+}
+
+export function getRankThresholdsState(): RankThresholdsConfig {
+  return getRankThresholds();
+}
+
+export function setRankThresholdsState(raw: Partial<Record<string, unknown>>): RankThresholdsConfig {
+  const next = applyRankThresholds(raw);
+  dbState.rankThresholds = next;
+  scheduleSave();
+  return next;
+}
+
 export function getFavoriteCharFromStats(charStats: Record<string, CharacterMatchSummary>): {
   charId: string;
   matches: number;
@@ -1877,14 +2105,31 @@ export function getFavoriteCharFromStats(charStats: Record<string, CharacterMatc
   return best;
 }
 
-export function toPublicPlayerProfile(user: DbUser, isSelf = false): PublicPlayerProfile {
+export function toPublicPlayerProfile(
+  user: DbUser,
+  isSelf = false,
+  isFriend = false
+): PublicPlayerProfile {
   const total = user.wins + user.losses;
   const winrate = total > 0 ? Math.round((user.wins / total) * 100) : 0;
-  if (user.profileHidden && !isSelf) {
+  const visibility: ProfileVisibility =
+    user.profileVisibility === 'public' ||
+    user.profileVisibility === 'friends' ||
+    user.profileVisibility === 'private'
+      ? user.profileVisibility
+      : user.profileHidden
+        ? 'private'
+        : 'public';
+  const isBlockedPrivate = visibility === 'private' && !isSelf;
+  const isBlockedFriends = visibility === 'friends' && !isSelf && !isFriend;
+
+  if (isBlockedPrivate || isBlockedFriends) {
     return {
       userId: user.id,
       username: user.username,
       profileHidden: true,
+      profileVisibility: visibility,
+      friendsOnlyBlocked: isBlockedFriends,
       rankPoints: user.rankPoints,
       equippedTitle: user.equippedTitle,
       wins: 0,
@@ -1919,7 +2164,8 @@ export function toPublicPlayerProfile(user: DbUser, isSelf = false): PublicPlaye
   return {
     userId: user.id,
     username: user.username,
-    profileHidden: user.profileHidden,
+    profileHidden: visibility !== 'public',
+    profileVisibility: visibility,
     rankPoints: user.rankPoints,
     equippedTitle: user.equippedTitle,
     wins: user.wins,

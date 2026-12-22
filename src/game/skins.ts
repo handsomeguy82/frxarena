@@ -506,6 +506,16 @@ const CHAR_SKIN_TEMPLATES: {
       { suffix: 'emperor', titlePrefix: 'Chú Thuật Pháo Đế', rarity: 'legendary', buffStat: 'damage', buffValue: 0.04, primaryColor: '#FACC15', secondaryColor: '#1E1B4B', accentColor: '#F43F5E', auraColor: '#F472B6' },
     ],
   },
+  {
+    charId: 'hakari',
+    charName: 'Hakari',
+    presets: [
+      { suffix: 'tokyo', titlePrefix: 'Học Viện Tokyo', rarity: 'common', buffStat: 'hp', buffValue: 0.01, primaryColor: '#1E293B', secondaryColor: '#0F172A', accentColor: '#86EFAC', auraColor: '#4ADE80' },
+      { suffix: 'fever', titlePrefix: 'Sốt Sòng Bạc', rarity: 'rare', buffStat: 'speed', buffValue: 0.02, primaryColor: '#6D28D9', secondaryColor: '#1E1B4B', accentColor: '#F472B6', auraColor: '#E879F9' },
+      { suffix: 'crimson', titlePrefix: 'Tàu Tình Đỏ Thắm', rarity: 'epic', buffStat: 'critRate', buffValue: 0.03, primaryColor: '#BE123C', secondaryColor: '#18181B', accentColor: '#FACC15', auraColor: '#FB7185' },
+      { suffix: 'jackpot', titlePrefix: 'Độc Đắc 777', rarity: 'legendary', buffStat: 'damage', buffValue: 0.04, primaryColor: '#065F46', secondaryColor: '#022C22', accentColor: '#FACC15', auraColor: '#4ADE80' },
+    ],
+  },
 ];
 
 export const CHARACTER_SKINS: CharacterSkinDef[] = CHAR_SKIN_TEMPLATES.flatMap((entry, charIdx) => {
@@ -618,7 +628,8 @@ export function rollSkinGachaServer(
   epicPity: number,
   legendaryPity: number,
   forceMinUncommonPlus = false,
-  mythicalPity = 0
+  mythicalPity = 0,
+  luckBoostPct = 0
 ): {
   skin: CharacterSkinDef;
   isDuplicate: boolean;
@@ -633,20 +644,21 @@ export function rollSkinGachaServer(
   } else if (legendaryPity + 1 >= SKIN_BALANCE.GACHA_LEGENDARY_PITY) {
     rolledRarity = 'legendary';
   } else if (epicPity + 1 >= SKIN_BALANCE.GACHA_EPIC_PITY) {
-    rolledRarity = Math.random() < 0.09 ? 'legendary' : 'epic';
+    rolledRarity = Math.random() < (0.09 * (1 + Math.max(0, luckBoostPct))) ? 'legendary' : 'epic';
   } else {
     const weights = SKIN_BALANCE.RARITY_META;
-    const total =
-      weights.common.weight +
-      weights.rare.weight +
-      weights.epic.weight +
-      weights.legendary.weight +
-      weights.mythical.weight;
+    const luckMult = 1 + Math.max(0, luckBoostPct);
+    const wMyth = weights.mythical.weight * luckMult;
+    const wLeg = weights.legendary.weight * luckMult;
+    const wEpic = weights.epic.weight * luckMult;
+    const wRare = weights.rare.weight;
+    const wCommon = weights.common.weight;
+    const total = wCommon + wRare + wEpic + wLeg + wMyth;
     let r = Math.random() * total;
-    if (r < weights.mythical.weight) rolledRarity = 'mythical';
-    else if ((r -= weights.mythical.weight) < weights.legendary.weight) rolledRarity = 'legendary';
-    else if ((r -= weights.legendary.weight) < weights.epic.weight) rolledRarity = 'epic';
-    else if ((r -= weights.epic.weight) < weights.rare.weight) rolledRarity = 'rare';
+    if (r < wMyth) rolledRarity = 'mythical';
+    else if ((r -= wMyth) < wLeg) rolledRarity = 'legendary';
+    else if ((r -= wLeg) < wEpic) rolledRarity = 'epic';
+    else if ((r -= wEpic) < wRare) rolledRarity = 'rare';
     else rolledRarity = 'common';
   }
 

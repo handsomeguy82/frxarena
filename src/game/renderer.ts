@@ -2716,7 +2716,9 @@ export class GameRenderer {
           ctx.beginPath();
           ctx.arc(0, -48, 60 * pulse, 0, Math.PI * 2);
           ctx.fill();
-          ctx.strokeStyle = '#86EFAC';
+          const hakariRingColor =
+            f.skinDef && !f.skinDef.useDefaultModel ? f.skinDef.auraColor : '#86EFAC';
+          ctx.strokeStyle = hakariRingColor;
           ctx.lineWidth = 2.5;
           ctx.setLineDash([10, 8]);
           ctx.beginPath();
@@ -4963,29 +4965,50 @@ export class GameRenderer {
       }
 
       case 'hakari': {
-        // Kinji Hakari (Jujutsu Kaisen): white open jacket/shirt over dark Jujutsu trousers, spiky blonde hair with dark roots, light-green cursed energy accents
-        drawLegs('#0F172A', '#334155');
-        // Open dark-violet/slate Jujutsu jacket over crisp white shirt
-        drawTorso(35, 38, '#1E293B');
-        ctx.fillStyle = '#F8FAFC';
+        // Kinji Hakari (Jujutsu Kaisen): supports custom skin palettes (Tokyo, Fever, Crimson Train, 777 Jackpot)
+        const isFever = sid === 'skin_hakari_fever';
+        const isCrimson = sid === 'skin_hakari_crimson';
+        const isJackpot = sid === 'skin_hakari_jackpot';
+
+        const legColor = ss || '#0F172A';
+        const shoeColor = isJackpot ? '#FACC15' : isCrimson ? '#9F1239' : isFever ? '#5B21B6' : '#334155';
+        const jacketColor = sp || '#1E293B';
+        const shirtColor = isFever ? '#FCE7F3' : isCrimson ? '#18181B' : isJackpot ? '#FEF9C3' : '#F8FAFC';
+        const energyColor = isRage ? (isJackpot ? '#FDE047' : sa || '#4ADE80') : sa || '#86EFAC';
+        const hairBase = isJackpot ? '#064E3B' : isCrimson ? '#450A0A' : isFever ? '#3B0764' : '#1E293B';
+        const hairTop = isJackpot ? '#FDE047' : isCrimson ? '#FB7185' : isFever ? '#F472B6' : '#FACC15';
+        const eyeGlow = isRage || isJackpot ? (isJackpot ? '#4ADE80' : sa || '#4ADE80') : isFever ? '#E879F9' : isCrimson ? '#FACC15' : '#0F172A';
+
+        drawLegs(legColor, shoeColor);
+        // Open Jujutsu jacket over shirt
+        drawTorso(35, 38, jacketColor);
+        ctx.fillStyle = shirtColor;
         ctx.fillRect(-9, -62 + bob, 18, 25);
-        // Subtle green cursed energy lapel / Idle Death Gamble glow
-        ctx.fillStyle = isRage ? '#4ADE80' : '#86EFAC';
+        // Cursed energy lapel / Idle Death Gamble glow
+        ctx.fillStyle = energyColor;
         ctx.fillRect(-11, -63 + bob, 3, 26);
         ctx.fillRect(8, -63 + bob, 3, 26);
+        // Jackpot gold trim & emblem on legendary / crimson skins
+        if (isJackpot || isCrimson) {
+          ctx.fillStyle = '#FACC15';
+          ctx.fillRect(-16, -63 + bob, 32, 3);
+          ctx.beginPath();
+          ctx.arc(0, -49 + bob, 3.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
         // Belt buckle
-        ctx.fillStyle = '#94A3B8';
+        ctx.fillStyle = isJackpot ? '#FACC15' : '#94A3B8';
         ctx.fillRect(-16, -37 + bob, 32, 5);
-        ctx.fillStyle = isRage ? '#4ADE80' : '#E2E8F0';
+        ctx.fillStyle = isRage ? energyColor : isJackpot ? '#4ADE80' : '#E2E8F0';
         ctx.fillRect(-4, -38 + bob, 8, 7);
 
         drawHead(14, '#FDE6C4', -2);
         // Dark shaved/undercut hair base
-        ctx.fillStyle = '#1E293B';
+        ctx.fillStyle = hairBase;
         ctx.fillRect(-13, -80 + bob, 25, 8);
-        // Iconic spiky blonde hair tufts on top
-        ctx.fillStyle = '#FACC15';
-        ctx.strokeStyle = outline;
+        // Iconic spiky hair tufts on top
+        ctx.fillStyle = hairTop;
+        ctx.strokeStyle = isJackpot ? '#4ADE80' : outline;
         ctx.lineWidth = 1.6;
         ctx.beginPath();
         ctx.moveTo(-14, -77 + bob);
@@ -4999,13 +5022,13 @@ export class GameRenderer {
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
-        // Confident smirk & glowing green eyes during Idle Death Gamble
-        ctx.fillStyle = isRage ? '#4ADE80' : '#0F172A';
+        // Confident smirk & glowing eyes
+        ctx.fillStyle = eyeGlow;
         ctx.fillRect(4, -73 + bob, 5, 3);
         ctx.fillStyle = '#F8FAFC';
         ctx.fillRect(5, -66 + bob, 7, 2);
-        // Arms with light-green cursed energy aura wrap when enraged
-        drawArm('#FDE6C4', isRage ? '#4ADE80' : '#86EFAC');
+        // Arms with cursed energy wrap
+        drawArm('#FDE6C4', energyColor);
         break;
       }
 

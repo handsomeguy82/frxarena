@@ -1,5 +1,5 @@
 import { Component, ErrorInfo, ReactNode, useEffect, useRef, useState } from 'react';
-import { Award, BellRing, MessageSquare, X } from 'lucide-react';
+import { Award, BellRing, MessageSquare, ShieldAlert, Sparkles, X } from 'lucide-react';
 import { MainMenu, ScreenName } from './components/MainMenu';
 import { PlaySetup } from './components/PlaySetup';
 import { CharacterGallery } from './components/CharacterGallery';
@@ -34,7 +34,14 @@ import { onlineClient } from './game/onlineClient';
 import { CloudProfileSyncData, GiftCodeEntry, socialClient } from './game/socialClient';
 import { RAID_BOSS_ID } from './game/raidBoss';
 import { BOSS_DAILY_LIMIT, canFightBossToday, consumeBossAttempt, getBossAttemptsLeft, sanitizeBossDaily } from './game/bossDaily';
-import { RANK_BALANCE, TITLES_CATALOG, getBossWinRankPoints, getBotWinRankPoints } from './game/ranks';
+import {
+  RANK_BALANCE,
+  TITLES_CATALOG,
+  getBossLossRankPoints,
+  getBossWinRankPoints,
+  getBotLossRankPoints,
+  getBotWinRankPoints,
+} from './game/ranks';
 import { sanitizeEquippedSkins, sanitizeOwnedSkins, sanitizeShowcaseSkins } from './game/skins';
 import {
   evaluateCollectionAchievements,
@@ -264,6 +271,20 @@ function cloudProfileToSaveData(
     unlockedTitles,
     equippedTitle,
     profileHidden: Boolean(cp.profileHidden),
+    profileVisibility:
+      cp.profileVisibility === 'friends' || cp.profileVisibility === 'private'
+        ? cp.profileVisibility
+        : cp.profileHidden
+          ? 'private'
+          : 'public',
+    activeBoosts: cp.activeBoosts
+      ? {
+          luckUntil: Math.max(0, Number(cp.activeBoosts.luckUntil || 0)),
+          coinUntil: Math.max(0, Number(cp.activeBoosts.coinUntil || 0)),
+          damageUntil: Math.max(0, Number(cp.activeBoosts.damageUntil || 0)),
+          regenUntil: Math.max(0, Number(cp.activeBoosts.regenUntil || 0)),
+        }
+      : { luckUntil: 0, coinUntil: 0, damageUntil: 0, regenUntil: 0 },
     rankPoints: Number.isFinite(cp.rankPoints) ? cp.rankPoints : RANK_BALANCE.INITIAL_POINTS,
     fastestRaidMs: cp.fastestRaidMs ?? null,
     charMatchStats: cp.charStats ? { ...cp.charStats } : {},
@@ -354,8 +375,8 @@ export default function App() {
           key: `${id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           id,
           title: def.title,
-          rewardCoins: def.exclusiveReward ? 0 : Math.max(0, def.reward || 0),
-          rewardTickets: def.exclusiveReward ? 0 : Math.max(0, def.ticketReward || 0),
+          rewardCoins: Math.max(0, def.reward || 0),
+          rewardTickets: Math.max(0, def.ticketReward || 0),
           exiting: false,
         };
       })
@@ -392,6 +413,9 @@ export default function App() {
     const remote = synced.bossDaily;
     if (local && remote && local.date === remote.date && local.count > remote.count) {
       synced.bossDaily = { date: remote.date, count: local.count };
+    }
+    if (saveDataRef.current.botAntiFarm) {
+      synced.botAntiFarm = saveDataRef.current.botAntiFarm;
     }
     saveDataRef.current = synced;
     setSaveData(synced);
@@ -1116,11 +1140,19 @@ export default function App() {
             : prev.fastestRaidMs;
 
         let localRankDelta = 0;
-        if (result.mode === 'boss' && result.winner === 'p1') {
-          // Boss solo: RP tăng theo độ khó (Easy → Expert), thêm thưởng nếu không mất máu
-          localRankDelta = getBossWinRankPoints(result.botDifficulty, Boolean(result.bossNoHpLost));
-        } else if (result.mode === 'vs_bot' && result.winner === 'p1' && result.botDifficulty !== 'easy') {
-          localRankDelta = getBotWinRankPoints(result.botDifficulty, result.totalRounds);
+        if (result.mode === 'boss') {
+          if (result.winner === 'p1') {
+            // Boss solo: RP tăng theo độ khó (Easy → Expert), thêm thưởng nếu không mất máu
+            localRankDelta = getBossWinRankPoints(result.botDifficulty, Boolean(result.bossNoHpLost));
+          } else if (result.winner === 'p2') {
+            localRankDelta = getBossLossRankPoints(result.botDifficulty, result.totalRounds);
+          }
+        } else if (result.mode === 'vs_bot' && result.botDifficulty !== 'easy') {
+          if (result.winner === 'p1') {
+            localRankDelta = getBotWinRankPoints(result.botDifficulty, result.totalRounds);
+          } else if (result.winner === 'p2') {
+            localRankDelta = getBotLossRankPoints(result.botDifficulty, result.totalRounds);
+          }
         }
 
         const nextCharMatchStats = { ...(prev.charMatchStats || {}) };
@@ -1186,8 +1218,27 @@ export default function App() {
         );
         const matchTickets = Math.max(0, Math.floor(result.ticketsEarned || 0));
 
-        return {
+          const nextBotAntiFarm = (() => {
+            if (result.mode !== 'vs_bot' || !result.p2CharId) return prev.botAntiFarm;
+            const cur = prev.botAntiFarm || { charId: '', streak: 0, bannedUntilByChar: {} };
+            const nowMs = Date.now();
+            const bannedUntilByChar: Record<string, number> = {};
+            for (const [k, v] of Object.entries(cur.bannedUntilByChar || {})) {
+              if (Number(v) > nowMs) bannedUntilByChar[k] = Number(v);
+            }
+            if (result.botRageActive) {
+              if (result.winner === 'p1') {
+                bannedUntilByChar[result.p2CharId] = nowMs + 60 * 60 * 1000;
+              }
+              return { charId: '', streak: 0, bannedUntilByChar };
+            }
+            const streak = cur.charId === result.p2CharId ? cur.streak + 1 : 1;
+            return { charId: result.p2CharId, streak, bannedUntilByChar };
+          })();
+
+          return {
           ...prev,
+          botAntiFarm: nextBotAntiFarm,
           coins: prev.coins + result.coinsEarned + localOnlineEval.coinsReward,
           skinTickets: Math.min(
             999,
@@ -1222,7 +1273,7 @@ export default function App() {
             onlineBestWinStreak: nextOnlineBestStreak,
             characterUpgradeProgress: nextUpgradeProgress,
           },
-          missions: applyMatchToMissions(prev.missions, result),
+          missions: applyMatchToMissions(prev.missions, result, prev.unlockedCharacters),
         };
       },
       { syncCloud: !verifiedSubmissionPromise, includeCoins: !isServerValidatedMatch }
@@ -1243,8 +1294,8 @@ export default function App() {
       const synced = syncMissionPeriods(prev.missions);
       const list =
         frequency === 'daily'
-          ? getDailyMissions(synced.dailyPeriodKey)
-          : getWeeklyMissions(synced.weeklyPeriodKey);
+          ? getDailyMissions(synced.dailyPeriodKey, prev.unlockedCharacters)
+          : getWeeklyMissions(synced.weeklyPeriodKey, prev.unlockedCharacters);
       const def = list.find((m) => m.id === missionId);
       if (!def) return prev;
 
@@ -1292,8 +1343,8 @@ export default function App() {
       const synced = syncMissionPeriods(prev.missions);
       const list =
         frequency === 'daily'
-          ? getDailyMissions(synced.dailyPeriodKey)
-          : getWeeklyMissions(synced.weeklyPeriodKey);
+          ? getDailyMissions(synced.dailyPeriodKey, prev.unlockedCharacters)
+          : getWeeklyMissions(synced.weeklyPeriodKey, prev.unlockedCharacters);
       const progressMap = frequency === 'daily' ? synced.dailyProgress : synced.weeklyProgress;
       const claimedList = frequency === 'daily' ? synced.dailyClaimed : synced.weeklyClaimed;
 
@@ -1426,14 +1477,16 @@ export default function App() {
 
   const handleDailyWheelSpin = (segment: WheelSegmentDef): DailyWheelOutcome => {
     const mult = x2CoinBoost ? 2 : 1;
+    let ticketsAdded = 0;
     let outcome: DailyWheelOutcome = {
       headline: segment.label,
       detail: '',
-      isJackpot: segment.id === 'coins_500' || segment.kind === 'accessory',
+      isJackpot: (segment.tickets || 0) >= 5,
     };
-    commitSave((prev) => {
+    const { changed, pushPromise } = commitSave((prev) => {
       if (!canSpinDailyWheel(prev.dailyWheel)) return prev;
       const applied = applyDailyWheelReward(prev, segment, new Date(), mult);
+      ticketsAdded = applied.ticketsAdded;
       outcome = {
         headline: applied.headline,
         detail: applied.detail,
@@ -1441,6 +1494,12 @@ export default function App() {
       };
       return applied.nextSave;
     });
+    if (changed && ticketsAdded > 0 && socialClient.getState().user) {
+      void (async () => {
+        if (pushPromise) await pushPromise;
+        await socialClient.grantMissionTicket(ticketsAdded);
+      })();
+    }
     return outcome;
   };
 
@@ -1612,6 +1671,7 @@ export default function App() {
           bossAttemptsLeft={getBossAttemptsLeft(saveData.bossDaily)}
           bossAttemptsLimit={BOSS_DAILY_LIMIT}
           favoriteCharacters={saveData.favoriteCharacters || []}
+          botAntiFarm={saveData.botAntiFarm}
           onToggleFavorite={handleToggleFavoriteCharacter}
           onStartBattle={handleStartBattle}
           onBack={() => setScreen('menu')}
@@ -1669,6 +1729,10 @@ export default function App() {
           onToggleFavorite={handleToggleFavoriteCharacter}
           onRollSkinGacha={handleRollSkinGacha}
           onEquipSkin={handleEquipSkin}
+          dailyShop={socialSnap.dailyShop}
+          activeBoosts={socialSnap.cloudProfile?.activeBoosts || saveData.activeBoosts}
+          onBuyDailyShopItem={(itemId) => socialClient.buyDailyShopItem(itemId)}
+          onBragSkin={(skinId) => socialClient.bragGachaSkin(skinId)}
           onBack={() => setScreen('menu')}
         />
       );
@@ -1696,6 +1760,7 @@ export default function App() {
           coins={saveData.coins}
           skinTickets={saveData.skinTickets || 0}
           missions={saveData.missions}
+          unlockedCharacters={saveData.unlockedCharacters}
           x2CoinBoost={x2CoinBoost}
           onClaimMission={handleClaimMission}
           onClaimAll={handleClaimAllMissions}
@@ -1802,7 +1867,7 @@ export default function App() {
         rankPoints={saveData.rankPoints ?? 100}
         equippedTitle={saveData.equippedTitle || 'title_rookie'}
         equippedNameplate={saveData.equippedNameplate ?? null}
-        claimableMissionsCount={countClaimableMissions(saveData.missions)}
+        claimableMissionsCount={countClaimableMissions(saveData.missions, saveData.unlockedCharacters)}
         canSpinDailyWheel={canSpinDailyWheel(saveData.dailyWheel)}
         hasAffordableShopItem={hasAffordableShopItem}
         unreadLobbyChat={onlineSnap.unreadChatCount}
@@ -1994,6 +2059,72 @@ export default function App() {
                 className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/70 active:scale-90 transition-all"
               >
                 <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Friend Gacha Brag Popup (Legendary / Mythical) */}
+        {socialSnap.gachaBragPopup && (
+          <div className="fixed bottom-4 right-4 z-[96] w-[92vw] max-w-sm">
+            <div
+              className={`relative overflow-hidden rounded-2xl border-2 p-4 shadow-2xl backdrop-blur-md space-y-2 ${
+                socialSnap.gachaBragPopup.rarity === 'mythical'
+                  ? 'border-rose-400 bg-gradient-to-br from-[#350D24]/95 via-[#171226]/95 to-[#0E182B]/95 skin-glint-mythical'
+                  : 'border-amber-400 bg-gradient-to-br from-[#2B1F0A]/95 to-[#141824]/95 skin-glint-legendary'
+              }`}
+            >
+              <div className="relative z-10 flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Sparkles className="w-5 h-5 text-amber-300 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                      {socialSnap.gachaBragPopup.rarity === 'mythical' ? 'Khoe Mythical!' : 'Khoe Legend!'}
+                    </div>
+                    <div className="text-sm font-extrabold text-white truncate">
+                      {socialSnap.gachaBragPopup.fromUsername}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => socialClient.dismissGachaBrag()}
+                  className="p-1 rounded-lg text-slate-300 hover:text-white hover:bg-white/10"
+                  aria-label="Đóng thông báo khoe"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <p className="relative z-10 text-xs text-slate-100 leading-relaxed">
+                Vừa quay trúng skin{' '}
+                <strong className="text-amber-300">{socialSnap.gachaBragPopup.skinName}</strong> (
+                {CHARACTERS.find((c) => c.id === socialSnap.gachaBragPopup?.charId)?.name ||
+                  socialSnap.gachaBragPopup.charId}
+                )!
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Banned Account Notice Modal */}
+        {socialSnap.bannedNotice && (
+          <div className="fixed inset-0 z-[120] bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
+            <div className="w-full max-w-md rounded-2xl border-2 border-rose-500/80 bg-[#190D12] p-6 text-center space-y-4 shadow-2xl shadow-rose-950/80">
+              <div className="w-12 h-12 mx-auto rounded-full bg-rose-600/20 border border-rose-400/50 flex items-center justify-center text-rose-300">
+                <ShieldAlert className="w-6 h-6" />
+              </div>
+              <h2 className="font-display text-2xl font-extrabold uppercase text-rose-300">
+                Tài Khoản Đã Bị Khóa
+              </h2>
+              <p className="text-sm text-slate-100 leading-relaxed bg-rose-950/40 border border-rose-500/30 rounded-xl px-4 py-3">
+                {socialSnap.bannedNotice}
+              </p>
+              <button
+                type="button"
+                onClick={() => socialClient.dismissBanNotice()}
+                className="w-full min-h-[44px] rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-sm"
+              >
+                Đã hiểu
               </button>
             </div>
           </div>

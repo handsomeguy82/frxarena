@@ -31,12 +31,18 @@ import { getCharacterById } from '../game/characters';
 import { getCosmeticById } from '../game/cosmetics';
 import { RAID_BOSS_ID, RAID_BOSS_PHASE_SKILLS } from '../game/raidBoss';
 import { getBossAttemptsLeft } from '../game/bossDaily';
-import { getBossWinRankPoints, getBotWinRankPoints } from '../game/ranks';
+import {
+  getBossLossRankPoints,
+  getBossWinRankPoints,
+  getBotLossRankPoints,
+  getBotWinRankPoints,
+} from '../game/ranks';
 import { formatKeyCode } from '../game/storage';
 import { WEATHER_CATALOG } from '../game/weather';
 import { soundEngine } from '../game/audio';
 import { MobileTouchControls } from './MobileTouchControls';
 import { ComboHighlightModal } from './ComboHighlightModal';
+import { CanvasCharacterPreview } from './CanvasCharacterPreview';
 import {
   onlineClient,
   OnlineConnectionSnapshot,
@@ -45,15 +51,16 @@ import {
   RoomClosedNotice,
 } from '../game/onlineClient';
 import { socialClient } from '../game/socialClient';
+import { decodeSnapshotBinary } from '../game/systems/netCodec';
 import {
   ControlAction,
   GameSettings,
   HudSnapshot,
   MatchConfig,
   MatchResult,
+  NetBattleMetaPacket,
   NetBattleSnapshot,
   OnlineChatMessage,
-  RemoteInputFlags,
   SaveData,
   TouchControlsSettings,
   TrainingDummyBehavior,
@@ -130,6 +137,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
 
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [paused, setPaused] = useState(false);
+  const [botRageIntroOpen, setBotRageIntroOpen] = useState(
+    Boolean(config.mode === 'vs_bot' && config.botRageActive)
+  );
   const [matchResult, setMatchResult] = useState<MatchResult | null>(null);
   const [showHighlightModal, setShowHighlightModal] = useState(false);
   const [rematchCounter, setRematchCounter] = useState(0);
@@ -246,13 +256,27 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             isSoloVerifiedMode && matchTokenRef.current && !result.matchToken
               ? { ...result, matchToken: matchTokenRef.current }
               : result;
-          if (socialClient.getState().events.x2CoinBoost && result.coinsEarned > 0) {
+          if (socialClient.getState().events.x2CoinBoost && finalResult.coinsEarned > 0) {
             finalResult = {
-              ...result,
-              coinsEarned: result.coinsEarned * 2,
+              ...finalResult,
+              coinsEarned: finalResult.coinsEarned * 2,
               coinBreakdown: [
-                ...result.coinBreakdown,
-                { label: 'Sự kiện x2 Coin Boost', amount: result.coinsEarned },
+                ...finalResult.coinBreakdown,
+                { label: 'Sự kiện x2 Coin Boost', amount: finalResult.coinsEarned },
+              ],
+            };
+          }
+          if (
+            (saveData.activeBoosts?.coinUntil || 0) > Date.now() &&
+            finalResult.coinsEarned > 0
+          ) {
+            const bonus = Math.max(1, Math.round(finalResult.coinsEarned * 0.25));
+            finalResult = {
+              ...finalResult,
+              coinsEarned: finalResult.coinsEarned + bonus,
+              coinBreakdown: [
+                ...finalResult.coinBreakdown,
+                { label: 'Boost Coin (+25%)', amount: bonus },
               ],
             };
           }
@@ -276,6 +300,11 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         config.mode === 'boss' || config.onlineVariant === 'raid_boss' ? 'boss' : 'battle'
       );
       engine.start();
+      if (config.mode === 'vs_bot' && config.botRageActive && rematchCounter === 0) {
+        engine.setPaused(true);
+        setBotRageIntroOpen(true);
+        soundEngine.playSfx('rage');
+      }
     } catch {
       onExitMenu();
       return () => {
@@ -283,8 +312,6 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       };
     }
 
-    let snapshotTimer: ReturnType<typeof setInterval> | null = null;
-    let inputTimer: ReturnType<typeof setInterval> | null = null;
     const unsubs: (() => void)[] = [];
 
     if (isOnline && engine) {
@@ -313,10 +340,6 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         })
       );
 
-      let seq = 0;
-      let lastSentAt = 0;
-      let prevActions: RemoteInputFlags | null = null;
-
       const cachedSnap = onlineClient.getLastSnapshot();
       if (
         cachedSnap &&
@@ -327,8 +350,19 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       }
 
       unsubs.push(
+        onlineClient.onEvent<unknown>('battle:bin', (raw) => {
+          const snap = decodeSnapshotBinary(raw);
+          if (snap) engine?.applyNetSnapshot(snap);
+        })
+      );
+      unsubs.push(
         onlineClient.onEvent<NetBattleSnapshot>('battle:snapshot', (snap) => {
           engine?.applyNetSnapshot(snap);
+        })
+      );
+      unsubs.push(
+        onlineClient.onEvent<NetBattleMetaPacket>('battle:meta', (meta) => {
+          engine?.applyNetMeta(meta);
         })
       );
       unsubs.push(
@@ -350,36 +384,18 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       );
 
       if (isOnlinePlayer) {
-        const flushLocalInput = (forceHeartbeat = false) => {
+        engine.setLocalRttMs(onlineClient.getState().pingMs);
+        engine.setOnLocalInputTick((nextSeq, actions, doubleTapDashDir, isHeartbeat) => {
           if (!engine || matchEndedRef.current) return;
-          const { actions, doubleTapDashDir } = engine.exportLocalInput();
-          const now = performance.now();
-          let changed = prevActions === null || doubleTapDashDir !== 0;
-          let anyHeld = false;
-          for (const k of Object.keys(actions) as ControlAction[]) {
-            if (actions[k]) anyHeld = true;
-            if (prevActions && actions[k] !== prevActions[k]) {
-              changed = true;
-            }
-          }
-          const heartbeatMs = anyHeld ? 50 : 100;
-          if (changed || (forceHeartbeat && now - lastSentAt >= heartbeatMs)) {
-            prevActions = { ...actions };
-            lastSentAt = now;
-            const nextSeq = ++seq;
-            engine?.setLocalInputSeq(nextSeq, onlineClient.getState().pingMs);
-            onlineClient.sendInput({
-              seq: nextSeq,
-              actions,
-              doubleTapDashDir,
-              fighterIndex: config.localPlayerIndex,
-              isHeartbeat: !changed,
-            });
-          }
-        };
-
-        engine.setOnLocalInputChanged(() => flushLocalInput(false));
-        inputTimer = setInterval(() => flushLocalInput(true), 50);
+          engine.setLocalRttMs(onlineClient.getState().pingMs);
+          onlineClient.sendInput({
+            seq: nextSeq,
+            actions,
+            doubleTapDashDir,
+            fighterIndex: config.localPlayerIndex,
+            isHeartbeat,
+          });
+        });
       }
     }
 
@@ -440,9 +456,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     window.addEventListener('keydown', onKeyDown);
 
     return () => {
-      if (snapshotTimer) clearInterval(snapshotTimer);
-      if (inputTimer) clearInterval(inputTimer);
-      engine?.setOnLocalInputChanged(undefined);
+      engine?.setOnLocalInputTick(undefined);
       engine?.setOnHostSnapshot(undefined);
       for (const u of unsubs) u();
       window.removeEventListener('resize', resize);
@@ -994,14 +1008,33 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                         : 'RECONNECTING'}
                     </button>
                   )}
-                  {isOnlineGuest && hud.netcodeStats && (
+                  {isOnlineGuest && hud.netcodeStats?.badNetwork && (
                     <div
-                      title="Rollback Netcode: số lần sửa lệch / khung dự đoán"
-                      className={`px-1.5 py-0.5 rounded border border-indigo-500/40 bg-indigo-950/70 text-indigo-200 font-mono-num font-bold whitespace-nowrap ${
+                      title={`Cảnh báo mạng yếu · Jitter: ${Math.round(hud.netcodeStats.jitterMs ?? 0)}ms · Mất gói: ${Math.round(hud.netcodeStats.packetLossPct ?? 0)}% · Đệm nội suy: ${Math.round(hud.netcodeStats.interpDelayMs ?? 0)}ms`}
+                      className={`flex items-center gap-1 px-1.5 py-0.5 rounded border border-rose-500/70 bg-rose-950/90 text-rose-200 font-mono-num font-bold whitespace-nowrap animate-pulse ${
                         compactHud ? 'text-[9px]' : 'text-[10px] px-2'
                       }`}
                     >
-                      RB:{hud.netcodeStats.rollbacks} · P:{hud.netcodeStats.predictedFrames}f
+                      <AlertTriangle className="w-2.5 h-2.5 text-rose-300" />
+                      MẠNG YẾU {Math.round(hud.netcodeStats.packetLossPct ?? 0)}%
+                    </div>
+                  )}
+                  {isOnlineGuest && hud.netcodeStats && (
+                    <div
+                      title={`Rollback Netcode · RB: ${hud.netcodeStats.rollbacks} | Action RB: ${hud.netcodeStats.actionRollbacks ?? 0} | Pred: ${hud.netcodeStats.predictedFrames}f | Jitter: ${Math.round(hud.netcodeStats.jitterMs ?? 0)}ms | Loss: ${Math.round(hud.netcodeStats.packetLossPct ?? 0)}% | Interp: ${Math.round(hud.netcodeStats.interpDelayMs ?? 0)}ms`}
+                      className={`px-1.5 py-0.5 rounded border font-mono-num font-bold whitespace-nowrap ${
+                        compactHud ? 'text-[9px]' : 'text-[10px] px-2'
+                      } ${
+                        hud.netcodeStats.badNetwork
+                          ? 'border-amber-500/60 bg-amber-950/80 text-amber-200'
+                          : 'border-indigo-500/40 bg-indigo-950/70 text-indigo-200'
+                      }`}
+                    >
+                      RB:{hud.netcodeStats.rollbacks}
+                      {(hud.netcodeStats.actionRollbacks ?? 0) > 0 ? `/${hud.netcodeStats.actionRollbacks}` : ''}
+                      {' · '}P:{hud.netcodeStats.predictedFrames}f
+                      {' · '}J:{Math.round(hud.netcodeStats.jitterMs ?? 0)}ms
+                      {(hud.netcodeStats.packetLossPct ?? 0) >= 1 ? ` · L:${Math.round(hud.netcodeStats.packetLossPct ?? 0)}%` : ''}
                     </div>
                   )}
                   {settings.showFps && (
@@ -2100,6 +2133,48 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         </div>
       )}
 
+      {/* Bot Anti-Farm Rage Intro Overlay (Match 21) */}
+      {botRageIntroOpen && !matchResult && (
+        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="w-full max-w-lg rounded-2xl border-2 border-rose-500/80 bg-[#140A0E]/95 p-6 shadow-2xl shadow-rose-950/80 text-center space-y-4">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-600/25 border border-rose-400/60 text-rose-200 text-xs font-extrabold uppercase tracking-wider">
+              <Flame className="w-3.5 h-3.5 text-rose-400" />
+              Cảnh báo — Bot nổi điên (Trận 21)
+            </div>
+            <div className="mx-auto w-28 h-28 rounded-2xl border border-rose-500/60 bg-[#0B0609] flex items-center justify-center shadow-inner shadow-rose-500/20">
+              <CanvasCharacterPreview
+                charId={config.p2CharacterId}
+                skinId={config.p2SkinId || null}
+                width={100}
+                height={100}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <div className="font-display text-2xl font-extrabold uppercase text-rose-300">
+                Bot {getCharacterById(config.p2CharacterId).name}
+              </div>
+              <p className="text-sm sm:text-base font-bold text-white leading-relaxed bg-rose-950/50 border border-rose-500/30 rounded-xl px-4 py-3">
+                “Này đừng có cày 1 cách mất dạy như vậy chứ, đm. Trận này t không tha đâu!”
+              </p>
+            </div>
+            <div className="text-xs font-mono-num font-bold text-amber-300">
+              Buff Bot: Máu x2 · Sát thương x2 · Giảm 50% hồi chiêu
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playSfx('rage');
+                setBotRageIntroOpen(false);
+                engineRef.current?.setPaused(false);
+              }}
+              className="w-full min-h-[46px] rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-display text-xl font-extrabold uppercase tracking-wide transition-colors"
+            >
+              Chấp Nhận — Vào Trận!
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Pause Modal */}
       {paused && !matchResult && (
         <div className="fixed inset-0 z-30 bg-black/75 flex items-center justify-center p-3 sm:p-4">
@@ -2394,6 +2469,16 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                   </span>
                 </div>
               )}
+              {matchResult.mode === 'boss' && matchResult.winner === 'p2' && (
+                <div className="text-xs font-bold text-rose-400">
+                  {getBossLossRankPoints(matchResult.botDifficulty, matchResult.totalRounds)} RP
+                  <span className="font-normal text-slate-400">
+                    {' '}
+                    (Thua Boss {String(matchResult.botDifficulty).toUpperCase()}
+                    {(matchResult.totalRounds ?? 1) >= 4 ? ` · Bo${matchResult.totalRounds}` : ''})
+                  </span>
+                </div>
+              )}
               {matchResult.mode === 'vs_bot' &&
                 matchResult.winner === 'p1' &&
                 getBotWinRankPoints(matchResult.botDifficulty, matchResult.totalRounds) > 0 && (
@@ -2402,6 +2487,17 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                     <span className="font-normal text-slate-400">
                       {' '}
                       (Thắng Bot {String(matchResult.botDifficulty).toUpperCase()} · Bo{matchResult.totalRounds ?? 3})
+                    </span>
+                  </div>
+                )}
+              {matchResult.mode === 'vs_bot' &&
+                matchResult.winner === 'p2' &&
+                getBotLossRankPoints(matchResult.botDifficulty, matchResult.totalRounds) < 0 && (
+                  <div className="text-xs font-bold text-rose-400">
+                    {getBotLossRankPoints(matchResult.botDifficulty, matchResult.totalRounds)} RP
+                    <span className="font-normal text-slate-400">
+                      {' '}
+                      (Thua Bot {String(matchResult.botDifficulty).toUpperCase()} · Bo{matchResult.totalRounds ?? 3})
                     </span>
                   </div>
                 )}

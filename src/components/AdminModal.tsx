@@ -38,6 +38,11 @@ import { copyTextToClipboard } from '../game/clipboard';
 import { CHARACTERS } from '../game/characters';
 import { ACCESSORIES } from '../game/shopData';
 import {
+  DEFAULT_RANK_THRESHOLDS,
+  RANK_TIERS,
+  RankThresholdsConfig,
+} from '../game/ranks';
+import {
   AdminSnapshot,
   FriendPresenceStatus,
   GiftCodeEntry,
@@ -90,10 +95,21 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'o
   const [busyAdminAssign, setBusyAdminAssign] = useState(false);
   const [confirmClearAdmin, setConfirmClearAdmin] = useState(false);
   const [copiedUserId, setCopiedUserId] = useState<string | null>(null);
+  const [banReasonByUser, setBanReasonByUser] = useState<Record<string, string>>({});
+  const [rankThresholdsDraft, setRankThresholdsDraft] = useState<RankThresholdsConfig>(() => ({
+    ...(socialClient.getState().rankThresholds || DEFAULT_RANK_THRESHOLDS),
+  }));
+  const [busyThresholds, setBusyThresholds] = useState(false);
 
   useEffect(() => {
     setAdminUserIdInput(admin?.adminUserId ?? '');
   }, [admin?.adminUserId]);
+
+  useEffect(() => {
+    if (admin?.rankThresholds) {
+      setRankThresholdsDraft({ ...admin.rankThresholds });
+    }
+  }, [admin?.rankThresholds]);
 
   const handleAssignAdminUserId = async (targetId: string | null) => {
     setBusyAdminAssign(true);
@@ -141,7 +157,11 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'o
       autoReset: seasonAutoReset,
       softResetRatio: Math.max(0, Math.min(1, (Number(seasonSoftRatio) || 0) / 100)),
       baseResetPoints: Math.max(0, Number(seasonBasePoints) || 0),
-      rewards: seasonRewards,
+      rewards: seasonRewards.map((r) => ({
+        ...r,
+        minPoints:
+          RANK_TIERS.find((t) => t.id === r.rankId)?.minPoints ?? r.minPoints,
+      })),
     });
     setSeasonBusy(false);
     setFeedback({
@@ -654,19 +674,37 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'o
   const handleUserAction = async (
     userId: string,
     action: Parameters<typeof socialClient.updateAdminUser>[0]['action'],
-    amount?: number
+    amount?: number,
+    reason?: string
   ) => {
     const busyKey = `${userId}:${action}`;
     if (userActionBusy) return;
     soundEngine.playSfx('click');
     setUserActionBusy(busyKey);
-    const res = await socialClient.updateAdminUser({ userId, action, amount });
+    const res = await socialClient.updateAdminUser({ userId, action, amount, reason });
     setUserActionBusy(null);
     if (res.ok) {
       soundEngine.playSfx('buy');
       setFeedback({ ok: true, text: res.message || 'Đã cập nhật người chơi!' });
     } else {
       setFeedback({ ok: false, text: res.error || 'Không thể cập nhật người chơi.' });
+    }
+  };
+
+  const handleSaveRankThresholds = async () => {
+    if (busyThresholds) return;
+    soundEngine.playSfx('click');
+    setBusyThresholds(true);
+    const res = await socialClient.updateRankThresholds(rankThresholdsDraft);
+    setBusyThresholds(false);
+    if (res.ok) {
+      if (res.rankThresholds) {
+        setRankThresholdsDraft({ ...res.rankThresholds });
+      }
+      soundEngine.playSfx('buy');
+      setFeedback({ ok: true, text: res.message || 'Đã lưu và đồng bộ mốc RP Rank toàn máy chủ!' });
+    } else {
+      setFeedback({ ok: false, text: res.error || 'Không thể lưu mốc RP Rank.' });
     }
   };
 
@@ -1894,6 +1932,55 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'o
                                     Reset Chỉ Số
                                   </button>
                                 </div>
+
+                                {/* Ban / Unban user */}
+                                <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center gap-2">
+                                  {u.isBanned ? (
+                                    <>
+                                      <span className="px-2 py-1 rounded bg-rose-600/25 border border-rose-500/50 text-rose-200 text-[11px] font-bold">
+                                        ĐANG BỊ KHÓA{u.banReason ? `: ${u.banReason}` : ''}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        disabled={Boolean(userActionBusy)}
+                                        onClick={() => void handleUserAction(u.id, 'unban_user')}
+                                        className="px-3 min-h-[34px] rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-bold"
+                                      >
+                                        Gỡ Ban (Mở Khóa)
+                                      </button>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <input
+                                        type="text"
+                                        value={banReasonByUser[u.id] || ''}
+                                        onChange={(e) =>
+                                          setBanReasonByUser((prev) => ({
+                                            ...prev,
+                                            [u.id]: e.target.value,
+                                          }))
+                                        }
+                                        placeholder="Lý do ban (tùy chọn)..."
+                                        className="flex-1 min-w-[160px] min-h-[34px] px-2.5 rounded-lg bg-[#0B0D14] border border-slate-700 text-xs text-white placeholder:text-slate-500"
+                                      />
+                                      <button
+                                        type="button"
+                                        disabled={Boolean(userActionBusy)}
+                                        onClick={() =>
+                                          void handleUserAction(
+                                            u.id,
+                                            'ban_user',
+                                            undefined,
+                                            banReasonByUser[u.id] || ''
+                                          )
+                                        }
+                                        className="px-3 min-h-[34px] rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold"
+                                      >
+                                        Ban Tài Khoản
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
                               </div>
                             )}
                           </div>
@@ -2518,7 +2605,9 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'o
                         className="flex flex-wrap items-center gap-2 p-2.5 rounded-lg bg-[#0B0D14] border border-slate-800 text-xs"
                       >
                         <span className="font-bold text-amber-300 min-w-[92px]">{tier.label}</span>
-                        <span className="text-slate-500 font-mono-num">≥{tier.minPoints} RP</span>
+                        <span className="text-slate-500 font-mono-num">
+                          ≥{(admin?.rankThresholds?.[tier.rankId as keyof RankThresholdsConfig] ?? RANK_TIERS.find((t) => t.id === tier.rankId)?.minPoints ?? tier.minPoints).toLocaleString('vi-VN')} RP
+                        </span>
                         <label className="flex items-center gap-1 text-slate-300 ml-auto">
                           Xu
                           <input
@@ -2625,6 +2714,65 @@ export const AdminModal: React.FC<AdminModalProps> = ({ onClose, initialTab = 'o
                     ))}
                   </div>
                 )}
+              </div>
+
+              {/* Rank RP Thresholds Editor */}
+              <div className="rounded-xl border border-amber-500/35 bg-[#141824] p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-sm font-bold text-white flex items-center gap-2">
+                      <Trophy className="w-4 h-4 text-amber-400" />
+                      Chỉnh Mốc RP Lên Hạng
+                    </div>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      Đặt mức RP tối thiểu cho từng hạng (VD: sửa Vàng thành 1000 RP). Đồng bộ trực tiếp tới mọi người chơi.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setRankThresholdsDraft({ ...DEFAULT_RANK_THRESHOLDS })}
+                    className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200"
+                  >
+                    Đặt mặc định
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                  {RANK_TIERS.map((tier) => (
+                    <label key={tier.id} className="space-y-1 text-xs">
+                      <span className="font-bold flex items-center gap-1.5" style={{ color: tier.color }}>
+                        <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: tier.color }} />
+                        {tier.name}
+                      </span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={50000}
+                        disabled={tier.id === 'dong'}
+                        value={tier.id === 'dong' ? 0 : rankThresholdsDraft[tier.id]}
+                        onChange={(e) => {
+                          if (tier.id === 'dong') return;
+                          const n = Math.max(0, Math.min(50000, Math.floor(Number(e.target.value) || 0)));
+                          setRankThresholdsDraft((prev) => ({
+                            ...prev,
+                            [tier.id]: n,
+                          }));
+                        }}
+                        className="w-full min-h-[38px] px-3 rounded-lg bg-[#0B0D14] border border-slate-700 text-white font-mono-num text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                      />
+                    </label>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  disabled={busyThresholds}
+                  onClick={() => void handleSaveRankThresholds()}
+                  className="px-4 py-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold text-sm flex items-center gap-2"
+                >
+                  <Save className="w-4 h-4" />
+                  {busyThresholds ? 'Đang lưu...' : 'Lưu Mốc RP Rank'}
+                </button>
               </div>
             </div>
           ) : null}

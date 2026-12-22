@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { getRankThresholds, type RankThresholdsConfig, type RankTierId } from '../src/game/ranks';
 import type { SeasonConfig, SeasonHistoryEntry, SeasonPublicState, SeasonRewardTier } from '../src/game/types';
 import type { DbUser } from './db';
 
@@ -44,9 +45,25 @@ function createDefaultConfig(now = Date.now()): SeasonConfig {
 
 let state: StoredSeasonData | null = null;
 
+function overlayLiveThresholds(
+  rewards: readonly SeasonRewardTier[],
+  thresholds: RankThresholdsConfig = getRankThresholds()
+): SeasonRewardTier[] {
+  return rewards
+    .map((tier) => {
+      const key = tier.rankId as RankTierId;
+      const liveMin = thresholds[key];
+      return {
+        ...tier,
+        minPoints: Number.isFinite(liveMin) ? liveMin : tier.minPoints,
+      };
+    })
+    .sort((a, b) => a.minPoints - b.minPoints);
+}
+
 function sanitizeRewards(raw: unknown): SeasonRewardTier[] {
   if (!Array.isArray(raw) || raw.length === 0) {
-    return DEFAULT_SEASON_REWARDS.map((r) => ({ ...r }));
+    return overlayLiveThresholds(DEFAULT_SEASON_REWARDS);
   }
   const byId = new Map<string, SeasonRewardTier>();
   for (const def of DEFAULT_SEASON_REWARDS) {
@@ -64,10 +81,10 @@ function sanitizeRewards(raw: unknown): SeasonRewardTier[] {
       Math.min(500, Math.floor(Number(obj.skinTickets ?? existing.skinTickets) || 0))
     );
     if (Number.isFinite(Number(obj.minPoints))) {
-      existing.minPoints = Math.max(0, Math.min(20000, Math.floor(Number(obj.minPoints))));
+      existing.minPoints = Math.max(0, Math.min(50000, Math.floor(Number(obj.minPoints))));
     }
   }
-  return Array.from(byId.values()).sort((a, b) => a.minPoints - b.minPoints);
+  return overlayLiveThresholds(Array.from(byId.values()));
 }
 
 function ensureLoaded(): StoredSeasonData {
@@ -131,9 +148,16 @@ export function getSeasonState(): SeasonPublicState {
   const s = ensureLoaded();
   return {
     ...s.config,
-    rewards: s.config.rewards.map((r) => ({ ...r })),
+    rewards: overlayLiveThresholds(s.config.rewards),
     history: s.history.map((h) => ({ ...h, topPlayers: h.topPlayers.map((p) => ({ ...p })) })),
   };
+}
+
+export function syncSeasonRewardThresholds(thresholds: RankThresholdsConfig): SeasonPublicState {
+  const s = ensureLoaded();
+  s.config.rewards = overlayLiveThresholds(s.config.rewards, thresholds);
+  saveSeasonState();
+  return getSeasonState();
 }
 
 export function updateSeasonConfig(patch: Partial<SeasonConfig>): SeasonPublicState {
@@ -207,10 +231,11 @@ export function executeSeasonReset(
   const topPlayers: SeasonHistoryEntry['topPlayers'] = [];
   let rewardedCount = 0;
 
+  const liveRewards = overlayLiveThresholds(prev.rewards);
   for (let i = 0; i < rankedUsers.length; i++) {
     const u = rankedUsers[i];
     const oldRp = Math.max(0, Math.floor(Number(u.rankPoints) || 0));
-    const tier = resolveRewardTierForPoints(oldRp, prev.rewards);
+    const tier = resolveRewardTierForPoints(oldRp, liveRewards);
 
     // Extra podium bonus for top 3
     const podiumBonusCoins = i === 0 ? 1500 : i === 1 ? 900 : i === 2 ? 500 : 0;

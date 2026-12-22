@@ -83,6 +83,7 @@ export interface FighterEntity {
   thornReflectPct: number;
   critDamageBonus: number;
   hpRegenPerSec: number;
+  regenBoostMult?: number;
   antiHealPct: number;
   armorPiercePct: number;
   executeDmgPct: number;

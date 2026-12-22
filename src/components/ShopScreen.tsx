@@ -10,6 +10,7 @@ import {
   Crown,
   Eye,
   Flame,
+  HeartPulse,
   Lock,
   Palette,
   RotateCcw,
@@ -17,6 +18,8 @@ import {
   Shield,
   Sparkles,
   Star,
+  Store,
+  Swords,
   Ticket,
   X,
   Zap,
@@ -58,7 +61,15 @@ import {
   rollSkinGachaServer,
   SKIN_BALANCE,
 } from '../game/skins';
-import { CharacterSkinDef, CharacterUpgradeProgress, FighterAnimState, SkinRarity } from '../game/types';
+import {
+  ActiveBoostsState,
+  CharacterSkinDef,
+  CharacterUpgradeProgress,
+  DailyShopItemId,
+  DailyShopState,
+  FighterAnimState,
+  SkinRarity,
+} from '../game/types';
 import { soundEngine } from '../game/audio';
 import { CanvasCharacterPreview } from './CanvasCharacterPreview';
 import { GachaSpinModal, GachaSpinResultItem } from './GachaSpinModal';
@@ -107,6 +118,10 @@ interface ShopScreenProps {
     results?: { skin: CharacterSkinDef; isNew: boolean; duplicateCoins: number }[];
   }>;
   onEquipSkin: (charId: string, skinId: string | null) => void;
+  dailyShop?: DailyShopState | null;
+  activeBoosts?: ActiveBoostsState;
+  onBuyDailyShopItem?: (itemId: DailyShopItemId) => Promise<{ ok: boolean; error?: string; message?: string }>;
+  onBragSkin?: (skinId: string) => Promise<{ ok: boolean; error?: string; message?: string }>;
   onBack: () => void;
 }
 
@@ -200,9 +215,13 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
   onEquipCosmetic,
   onRollSkinGacha,
   onEquipSkin,
+  dailyShop,
+  activeBoosts,
+  onBuyDailyShopItem,
+  onBragSkin,
   onBack,
 }) => {
-  const [tab, setTab] = useState<'characters' | 'accessories' | 'skins' | 'cosmetics'>('characters');
+  const [tab, setTab] = useState<'characters' | 'accessories' | 'skins' | 'cosmetics' | 'daily'>('characters');
   const [cosmeticFilter, setCosmeticFilter] = useState<CosmeticCategory | 'all'>('all');
   const [equipTarget, setEquipTarget] = useState<0 | 1>(0);
   const [skinOwnedOnly, setSkinOwnedOnly] = useState(false);
@@ -223,6 +242,30 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
   } | null>(null);
   const [previewResultSkin, setPreviewResultSkin] = useState<CharacterSkinDef | null>(null);
   const [previewResultAnim, setPreviewResultAnim] = useState<FighterAnimState>('idle');
+  const [dailyNowMs, setDailyNowMs] = useState(() => Date.now());
+  const [dailyBuyingId, setDailyBuyingId] = useState<DailyShopItemId | null>(null);
+  const [dailyNotice, setDailyNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [bragSentByKey, setBragSentByKey] = useState<Record<string, boolean>>({});
+  const [bragNotice, setBragNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    const id = window.setInterval(() => setDailyNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const luckRemainingMs = Math.max(0, Number(activeBoosts?.luckUntil || 0) - dailyNowMs);
+  const coinRemainingMs = Math.max(0, Number(activeBoosts?.coinUntil || 0) - dailyNowMs);
+  const damageRemainingMs = Math.max(0, Number(activeBoosts?.damageUntil || 0) - dailyNowMs);
+  const regenRemainingMs = Math.max(0, Number(activeBoosts?.regenUntil || 0) - dailyNowMs);
+  const formatBoostTimer = (ms: number) => {
+    const sec = Math.max(0, Math.floor(ms / 1000));
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    const s = sec % 60;
+    return h > 0
+      ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+      : `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  };
 
   const isCharUpgradable = (char: (typeof CHARACTERS)[number]) => {
     if (!unlockedCharacters.includes(char.id)) return false;
@@ -492,8 +535,229 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
               Trang Trí ({getOwnedShopCosmeticsCount(ownedCosmetics)}/{SHOP_COSMETICS.length})
             </span>
           </button>
+          <button
+            onClick={() => {
+              soundEngine.playSfx('click');
+              setTab('daily');
+            }}
+            className={`relative px-2.5 sm:px-4 min-h-[40px] text-xs sm:text-sm font-semibold rounded-md transition-all active:scale-95 flex items-center justify-center gap-1.5 ${
+              tab === 'daily'
+                ? 'bg-emerald-500 text-slate-950'
+                : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            <Store className="w-4 h-4 shrink-0" />
+            <span className="truncate">Shop Ngày</span>
+            {(luckRemainingMs > 0 || coinRemainingMs > 0) && (
+              <span className="w-2 h-2 rounded-full bg-emerald-300 animate-pulse shrink-0" />
+            )}
+          </button>
         </div>
       </header>
+
+      {tab === 'daily' && (
+        <div className="pt-4 sm:pt-6 space-y-5">
+          <div className="rounded-2xl border border-emerald-500/35 bg-gradient-to-br from-[#0F1E22] via-[#121826] to-[#0E111B] p-4 sm:p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
+              <div>
+                <h2 className="font-display text-2xl sm:text-3xl font-extrabold uppercase text-white flex items-center gap-2">
+                  <Store className="w-6 h-6 text-emerald-400" />
+                  Cửa Hàng Hàng Ngày
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-300 mt-0.5">
+                  Số lượng giới hạn ngẫu nhiên 5–10 mỗi ngày và đồng bộ trực tiếp toàn máy chủ. Mua nhiều cộng dồn thời gian!
+                </p>
+              </div>
+              {dailyShop?.date && (
+                <span className="text-xs font-mono-num px-3 py-1.5 rounded-lg bg-slate-900/90 border border-slate-700 text-emerald-300">
+                  Ngày: {dailyShop.date}
+                </span>
+              )}
+            </div>
+
+            {/* Active Boost Timers */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className={`rounded-xl border px-4 py-3 flex items-center justify-between gap-3 ${luckRemainingMs > 0 ? 'border-fuchsia-400/50 bg-fuchsia-950/25' : 'border-slate-800 bg-[#0D111C]'}`}>
+                <div className="flex items-center gap-2.5">
+                  <Sparkles className={`w-5 h-5 ${luckRemainingMs > 0 ? 'text-fuchsia-300' : 'text-slate-500'}`} />
+                  <div>
+                    <div className="text-xs font-bold text-white">Boost May Mắn (+10%)</div>
+                    <div className="text-[11px] text-slate-400">
+                      {luckRemainingMs > 0 ? 'Đang kích hoạt' : 'Chưa kích hoạt'}
+                    </div>
+                  </div>
+                </div>
+                <span className={`font-mono-num text-sm font-extrabold ${luckRemainingMs > 0 ? 'text-fuchsia-300' : 'text-slate-500'}`}>
+                  {luckRemainingMs > 0 ? formatBoostTimer(luckRemainingMs) : '00:00'}
+                </span>
+              </div>
+              <div className={`rounded-xl border px-4 py-3 flex items-center justify-between gap-3 ${coinRemainingMs > 0 ? 'border-amber-400/50 bg-amber-950/25' : 'border-slate-800 bg-[#0D111C]'}`}>
+                <div className="flex items-center gap-2.5">
+                  <Zap className={`w-5 h-5 ${coinRemainingMs > 0 ? 'text-amber-300' : 'text-slate-500'}`} />
+                  <div>
+                    <div className="text-xs font-bold text-white">Boost Coin (+25%)</div>
+                    <div className="text-[11px] text-slate-400">
+                      {coinRemainingMs > 0 ? 'Đang kích hoạt' : 'Chưa kích hoạt'}
+                    </div>
+                  </div>
+                </div>
+                <span className={`font-mono-num text-sm font-extrabold ${coinRemainingMs > 0 ? 'text-amber-300' : 'text-slate-500'}`}>
+                  {coinRemainingMs > 0 ? formatBoostTimer(coinRemainingMs) : '00:00'}
+                </span>
+              </div>
+              <div className={`rounded-xl border px-4 py-3 flex items-center justify-between gap-3 ${damageRemainingMs > 0 ? 'border-rose-400/50 bg-rose-950/25' : 'border-slate-800 bg-[#0D111C]'}`}>
+                <div className="flex items-center gap-2.5">
+                  <Swords className={`w-5 h-5 ${damageRemainingMs > 0 ? 'text-rose-300' : 'text-slate-500'}`} />
+                  <div>
+                    <div className="text-xs font-bold text-white">Tăng Damage (+25%)</div>
+                    <div className="text-[11px] text-slate-400">
+                      {damageRemainingMs > 0 ? 'Đang kích hoạt' : 'Chưa kích hoạt'}
+                    </div>
+                  </div>
+                </div>
+                <span className={`font-mono-num text-sm font-extrabold ${damageRemainingMs > 0 ? 'text-rose-300' : 'text-slate-500'}`}>
+                  {damageRemainingMs > 0 ? formatBoostTimer(damageRemainingMs) : '00:00'}
+                </span>
+              </div>
+              <div className={`rounded-xl border px-4 py-3 flex items-center justify-between gap-3 ${regenRemainingMs > 0 ? 'border-emerald-400/50 bg-emerald-950/25' : 'border-slate-800 bg-[#0D111C]'}`}>
+                <div className="flex items-center gap-2.5">
+                  <HeartPulse className={`w-5 h-5 ${regenRemainingMs > 0 ? 'text-emerald-300' : 'text-slate-500'}`} />
+                  <div>
+                    <div className="text-xs font-bold text-white">Hồi Máu/s (+25%)</div>
+                    <div className="text-[11px] text-slate-400">
+                      {regenRemainingMs > 0 ? 'Đang kích hoạt' : 'Chưa kích hoạt'}
+                    </div>
+                  </div>
+                </div>
+                <span className={`font-mono-num text-sm font-extrabold ${regenRemainingMs > 0 ? 'text-emerald-300' : 'text-slate-500'}`}>
+                  {regenRemainingMs > 0 ? formatBoostTimer(regenRemainingMs) : '00:00'}
+                </span>
+              </div>
+            </div>
+
+            {dailyNotice && (
+              <div
+                className={`rounded-lg border px-3.5 py-2.5 text-xs font-semibold ${
+                  dailyNotice.type === 'ok'
+                    ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200'
+                    : 'border-rose-500/50 bg-rose-500/15 text-rose-200'
+                }`}
+              >
+                {dailyNotice.text}
+              </div>
+            )}
+
+            {!isLoggedIn && (
+              <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200 font-medium">
+                Đăng nhập tài khoản để mua vật phẩm Shop Ngày và đồng bộ tồn kho chung với mọi người chơi.
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {(dailyShop?.items || []).map((item) => {
+                const soldOut = item.stock <= 0;
+                const canAfford = coins >= item.price;
+                const isLuck = item.id === 'boost_luck_10m';
+                const isDamage = item.id === 'boost_damage_3m';
+                const isRegen = item.id === 'boost_regen_3m';
+                const durationMinutes = Math.max(1, Math.round(item.durationMs / 60000));
+                const cardTone = isLuck
+                  ? 'border-fuchsia-500/40 bg-[#181228]'
+                  : isDamage
+                    ? 'border-rose-500/40 bg-[#241319]'
+                    : isRegen
+                      ? 'border-emerald-500/40 bg-[#10241C]'
+                      : 'border-amber-500/40 bg-[#1F1A10]';
+                const iconTone = isLuck
+                  ? 'bg-fuchsia-500/15 border-fuchsia-400/50 text-fuchsia-300'
+                  : isDamage
+                    ? 'bg-rose-500/15 border-rose-400/50 text-rose-300'
+                    : isRegen
+                      ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-300'
+                      : 'bg-amber-500/15 border-amber-400/50 text-amber-300';
+                const buying = dailyBuyingId === item.id;
+                return (
+                  <div
+                    key={item.id}
+                    className={`rounded-xl border p-5 flex flex-col justify-between gap-4 ${cardTone}`}
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-center gap-2.5">
+                          <div
+                            className={`w-10 h-10 rounded-lg border flex items-center justify-center shrink-0 ${iconTone}`}
+                          >
+                            {isLuck ? (
+                              <Sparkles className="w-5 h-5" />
+                            ) : isDamage ? (
+                              <Swords className="w-5 h-5" />
+                            ) : isRegen ? (
+                              <HeartPulse className="w-5 h-5" />
+                            ) : (
+                              <Zap className="w-5 h-5" />
+                            )}
+                          </div>
+                          <div>
+                            <h3 className="font-display text-xl font-bold text-white leading-tight">
+                              {item.name}
+                            </h3>
+                            <div className="text-[11px] font-mono-num text-slate-400">
+                              Thời hạn: +{durationMinutes} phút / lượt (cộng dồn)
+                            </div>
+                          </div>
+                        </div>
+                        <span
+                          className={`px-2.5 py-1 rounded-md border font-mono-num text-xs font-extrabold shrink-0 ${
+                            soldOut
+                              ? 'border-rose-500/40 bg-rose-500/15 text-rose-300'
+                              : 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
+                          }`}
+                        >
+                          Còn {item.stock}/{item.initialStock}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-300 leading-relaxed">{item.description}</p>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={!isLoggedIn || soldOut || !canAfford || buying || !onBuyDailyShopItem}
+                      onClick={async () => {
+                        if (!onBuyDailyShopItem) return;
+                        soundEngine.playSfx('click');
+                        setDailyBuyingId(item.id);
+                        setDailyNotice(null);
+                        const res = await onBuyDailyShopItem(item.id);
+                        setDailyBuyingId(null);
+                        if (res.ok) {
+                          soundEngine.playSfx('buy');
+                          setDailyNotice({ type: 'ok', text: res.message || `Đã mua ${item.name}!` });
+                        } else {
+                          setDailyNotice({ type: 'err', text: res.error || 'Không thể mua vật phẩm.' });
+                        }
+                      }}
+                      className="w-full min-h-[44px] px-4 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 transition-colors"
+                    >
+                      <Coins className="w-4 h-4" />
+                      {soldOut
+                        ? 'Đã Hết Hàng Hôm Nay'
+                        : buying
+                          ? 'Đang xử lý...'
+                          : `Mua Ngay · ${item.price.toLocaleString()} Xu`}
+                    </button>
+                  </div>
+                );
+              })}
+
+              {(!dailyShop || dailyShop.items.length === 0) && (
+                <div className="md:col-span-2 rounded-xl border border-slate-800 bg-[#141824] p-8 text-center text-sm text-slate-400">
+                  Đang đồng bộ tồn kho Shop Ngày từ máy chủ...
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {tab === 'characters' && (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5 sm:gap-5 pt-4 sm:pt-6">
@@ -1102,10 +1366,18 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                   <div className="lg:col-span-7 flex flex-col justify-between gap-4">
                     <div className="space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-300">
-                          <Crown className="w-4 h-4 text-amber-400" />
-                          Triệu Hồi Kho Báu Trang Phục
-                        </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-300">
+                            <Crown className="w-4 h-4 text-amber-400" />
+                            Triệu Hồi Kho Báu Trang Phục
+                          </span>
+                          {luckRemainingMs > 0 && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-fuchsia-500/20 border border-fuchsia-400/60 text-fuchsia-200 text-[11px] font-mono-num font-bold">
+                              <Sparkles className="w-3 h-3" />
+                              +10% May Mắn ({formatBoostTimer(luckRemainingMs)})
+                            </span>
+                          )}
+                        </div>
                         <span className="text-xs font-mono-num text-slate-300">
                           Bộ sưu tập:{' '}
                           <b className="text-white">
@@ -1637,6 +1909,11 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                   </span>
                 </div>
               )}
+              {bragNotice && (
+                <div className="relative z-10 rounded-xl border border-emerald-400/50 bg-emerald-500/15 px-4 py-2 text-xs font-semibold text-emerald-200 text-center">
+                  {bragNotice}
+                </div>
+              )}
 
               {/* Revealed Skin Cards */}
               <div
@@ -1793,6 +2070,40 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                             )}
                           </button>
                         )}
+                        {!gachaResultIsDemo &&
+                          isLoggedIn &&
+                          onBragSkin &&
+                          (item.skin.rarity === 'legendary' || item.skin.rarity === 'mythical') && (() => {
+                            const bragKey = `${item.skin.id}_${idx}`;
+                            const sent = Boolean(bragSentByKey[bragKey]);
+                            return (
+                              <button
+                                type="button"
+                                disabled={sent}
+                                onClick={async (e) => {
+                                  e.stopPropagation();
+                                  soundEngine.playSfx('click');
+                                  const res = await onBragSkin(item.skin.id);
+                                  if (res.ok) {
+                                    setBragSentByKey((p) => ({ ...p, [bragKey]: true }));
+                                    setBragNotice(res.message || `Đã khoe ${item.skin.name} với bạn bè!`);
+                                  } else {
+                                    setBragNotice(res.error || 'Không thể khoe lúc này.');
+                                  }
+                                }}
+                                className={`w-full min-h-[32px] rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition-all active:scale-95 whitespace-nowrap border ${
+                                  sent
+                                    ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+                                    : item.skin.rarity === 'mythical'
+                                      ? 'skin-mythical-rainbow-ring border-white/40 text-slate-950 shadow-sm'
+                                      : 'bg-amber-500/20 hover:bg-amber-500/30 border-amber-400/60 text-amber-200'
+                                }`}
+                              >
+                                <Sparkles className="w-3 h-3" />
+                                {sent ? 'Đã Khoe Bạn Bè' : 'Khoe Bạn Bè'}
+                              </button>
+                            );
+                          })()}
                       </div>
                     </div>
                   );

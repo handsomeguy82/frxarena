@@ -487,7 +487,9 @@ export function createReplayFighterEntity(nf: NetFighterState, map: MapDef): Fig
       hitDelivered: false,
     },
     skillCooldowns: [...nf.skillCooldowns] as [number, number, number],
-    skillMaxCooldowns: [...nf.skillMaxCooldowns] as [number, number, number],
+    skillMaxCooldowns: nf.skillMaxCooldowns
+      ? ([...nf.skillMaxCooldowns] as [number, number, number])
+      : [1, 1, 1],
     dashCooldown: nf.dashCooldown,
     dashTimer: 0,
     invulnTimer: nf.invulnTimer ?? 0,
@@ -662,12 +664,12 @@ export function createReplayFighterEntity(nf: NetFighterState, map: MapDef): Fig
     hakariKickTargetIdx: -1,
     hakariKickCastId: 0,
     hakariJackpotTimer: 0,
-    roundsWon: nf.roundsWon,
-    damageDealt: nf.damageDealt,
-    maxCombo: nf.maxCombo,
-    critsLanded: nf.critsLanded,
-    kills: nf.kills,
-    skillsUsed: nf.skillsUsed,
+    roundsWon: nf.roundsWon ?? 0,
+    damageDealt: nf.damageDealt ?? 0,
+    maxCombo: nf.maxCombo ?? 0,
+    critsLanded: nf.critsLanded ?? 0,
+    kills: nf.kills ?? 0,
+    skillsUsed: nf.skillsUsed ?? 0,
     skinId: nf.skinId ?? null,
     rageUsed: 0,
     blocksLanded: 0,
@@ -811,7 +813,7 @@ export function applyReplayFrameToEntities(
           aimAngle: nf.activeBeam.aimAngle,
         }
       : null;
-    f.roundsWon = nf.roundsWon;
+    if (nf.roundsWon !== undefined) f.roundsWon = nf.roundsWon;
   }
 
   for (let i = 0; i < pool.projectiles.length; i++) {

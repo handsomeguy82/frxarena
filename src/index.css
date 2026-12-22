@@ -134,18 +134,54 @@
   );
 }
 
+@keyframes skin-rainbow-shift {
+  0% {
+    background-position: 0% 50%;
+    filter: hue-rotate(0deg) saturate(1.35);
+  }
+  50% {
+    background-position: 100% 50%;
+    filter: hue-rotate(180deg) saturate(1.55);
+  }
+  100% {
+    background-position: 0% 50%;
+    filter: hue-rotate(360deg) saturate(1.35);
+  }
+}
+
 .skin-glint-mythical::after {
-  width: 60%;
+  width: 75%;
   background: linear-gradient(
-    90deg,
+    100deg,
     transparent 0%,
-    rgba(244, 63, 94, 0.14) 22%,
-    rgba(255, 255, 255, 0.72) 50%,
-    rgba(250, 204, 21, 0.38) 72%,
-    rgba(192, 132, 252, 0.16) 86%,
+    rgba(255, 75, 110, 0.34) 16%,
+    rgba(255, 174, 48, 0.42) 30%,
+    rgba(255, 246, 120, 0.65) 42%,
+    rgba(82, 255, 168, 0.48) 54%,
+    rgba(64, 214, 255, 0.48) 66%,
+    rgba(182, 115, 255, 0.46) 78%,
+    rgba(255, 92, 210, 0.32) 90%,
     transparent 100%
   );
-  animation-duration: 2.1s;
+  background-size: 200% 200%;
+  mix-blend-mode: screen;
+  animation:
+    skin-glint-sweep 1.95s ease-in-out infinite,
+    skin-rainbow-shift 3.2s linear infinite;
+}
+
+.skin-mythical-rainbow-ring {
+  background: linear-gradient(
+    120deg,
+    #ff4d6d,
+    #ffbe0b,
+    #38f9d7,
+    #3a86ff,
+    #a855f7,
+    #ff4d6d
+  );
+  background-size: 300% 300%;
+  animation: skin-rainbow-shift 3.4s linear infinite;
 }
 
 .skin-glint-star {
@@ -332,6 +368,15 @@
   transform-box: fill-box;
   transform-origin: center;
   animation: np-nebula-drift 5.5s ease-in-out infinite;
+}
+
+@keyframes np-petal-float {
+  0%, 100% { transform: translate(0, 0); }
+  50% { transform: translate(-4px, 3px); }
+}
+
+.np-petal-drift {
+  animation: np-petal-float 4.4s ease-in-out infinite;
 }
 
 @keyframes ach-toast-in {

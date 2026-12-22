@@ -27,6 +27,11 @@ import { createDefaultSaveWithSettings, DEFAULT_SETTINGS } from './src/game/stor
 import { computeRaidRewardShares, RAID_BALANCE, RAID_BOSS_ID } from './src/game/raidBoss';
 import { RANK_BALANCE } from './src/game/ranks';
 import { MAX_ACCESSORY_SLOTS } from './src/game/shopData';
+import {
+  decodeInputPacketBinary,
+  encodeSnapshotBinary,
+  encodeSnapshotMetaPacket,
+} from './src/game/systems/netCodec';
 import type { MatchConfig, MatchResult, NetBattleSnapshot, TeamFighterConfig } from './src/game/types';
 
 type WeatherType =
@@ -665,7 +670,8 @@ function handleServerMatchOver(io: Server, room: RoomInternal, result: MatchResu
       const finalSnap = finalEngine.exportNetSnapshot();
       room.lastSnapshotTick = finalSnap.tick;
       room.lastSnapshot = finalSnap;
-      io.to(room.code).emit('battle:snapshot', finalSnap);
+      io.to(room.code).emit('battle:bin', encodeSnapshotBinary(finalSnap));
+      io.to(room.code).emit('battle:meta', encodeSnapshotMetaPacket(finalSnap));
     } catch {
       // Ignore snapshot export error on shutdown
     }
@@ -831,18 +837,43 @@ function startServerRoomSimulation(io: Server, room: RoomInternal): void {
     }
   }
 
-  const teamFighters: TeamFighterConfig[] = seatedOrder.map((p, idx) => ({
-    memberId: p.id,
-    userId: p.userId,
-    name: p.name,
-    team: (idx < teamRed.length ? 0 : 1) as 0 | 1,
-    characterId: p.characterId,
-    characterLevel: p.characterLevel || 1,
-    skinId: p.skinId || null,
-    victoryEffectId: p.victoryEffectId || null,
-    accessories: p.accessories,
-    accessoryLevels: p.accessoryLevels,
-  }));
+  const boostCheckNow = Date.now();
+  const teamFighters: TeamFighterConfig[] = seatedOrder.map((p, idx) => {
+    const dbUser = p.userId ? getUserById(p.userId) : null;
+    return {
+      memberId: p.id,
+      userId: p.userId,
+      name: p.name,
+      team: (idx < teamRed.length ? 0 : 1) as 0 | 1,
+      characterId: p.characterId,
+      characterLevel: p.characterLevel || 1,
+      skinId: p.skinId || null,
+      victoryEffectId: p.victoryEffectId || null,
+      accessories: p.accessories,
+      accessoryLevels: p.accessoryLevels,
+      damageBoostActive: Number(dbUser?.activeBoosts?.damageUntil || 0) > boostCheckNow,
+      regenBoostActive: Number(dbUser?.activeBoosts?.regenUntil || 0) > boostCheckNow,
+    };
+  });
+
+  let raidFriendCount = 0;
+  if (isRaidBoss && teamRed.length > 1) {
+    const teamUserIds = teamRed.map((p) => p.userId).filter((id): id is string => Boolean(id));
+    for (const uid of teamUserIds) {
+      const dbUser = getUserById(uid);
+      if (!dbUser || !Array.isArray(dbUser.friends)) continue;
+      let countForUser = 0;
+      for (const otherUid of teamUserIds) {
+        if (otherUid !== uid && dbUser.friends.includes(otherUid)) {
+          countForUser += 1;
+        }
+      }
+      if (countForUser > raidFriendCount) {
+        raidFriendCount = countForUser;
+      }
+    }
+    raidFriendCount = Math.min(3, raidFriendCount);
+  }
 
   const p1Anchor = teamRed[0];
   const p2Anchor = teamBlue[0];
@@ -852,6 +883,7 @@ function startServerRoomSimulation(io: Server, room: RoomInternal): void {
     onlineQueueMode: room.rules.queueMode || 'unranked',
     onlineTeamSize: room.rules.teamSize,
     teamFighters,
+    raidFriendCount,
     botDifficulty: isRaidBoss ? 'expert' : 'normal',
     mapId: room.rules.mapId,
     p1CharacterId: p1Anchor.characterId,
@@ -890,19 +922,37 @@ function startServerRoomSimulation(io: Server, room: RoomInternal): void {
     (result) => handleServerMatchOver(io, room, result)
   );
 
+  let lastMetaSentAt = 0;
+  let lastMetaKeyHash = '';
+
   const emitSnapshot = (snap: NetBattleSnapshot) => {
     if (!rooms.has(room.code) || room.status !== 'playing' || room.simEngine !== engine) return;
     if (snap.tick <= room.lastSnapshotTick) return;
     const ackSeqs = seatedOrder.map((p) => room.lastInputSeqByMember.get(p.id) ?? -1);
     const enriched: NetBattleSnapshot = { ...snap, ackSeqs };
+    const now = Date.now();
     room.lastSnapshotTick = enriched.tick;
     room.lastSnapshot = enriched;
-    room.lastActivityAt = Date.now();
+    room.lastActivityAt = now;
+
     const hasUrgentEvents = Array.isArray(enriched.events) && enriched.events.length > 0;
+    const binSnap = encodeSnapshotBinary(enriched);
     if (hasUrgentEvents || enriched.isMatchOver) {
-      io.to(room.code).emit('battle:snapshot', enriched);
+      io.to(room.code).emit('battle:bin', binSnap);
     } else {
-      io.to(room.code).volatile.emit('battle:snapshot', enriched);
+      io.to(room.code).volatile.emit('battle:bin', binSnap);
+    }
+
+    const keyHash = enriched.fighters
+      .map(
+        (f) =>
+          `${f.roundsWon ?? 0}:${f.kills ?? 0}:${f.playerName ?? ''}:${f.skinId ?? ''}:${f.modelSwapId ?? ''}:${f.buffs?.map((b) => b.id).join(',') ?? ''}:${f.copyReadySkills?.join(',') ?? ''}:${f.adaptedSkillNames?.join(',') ?? ''}`
+      )
+      .join('|');
+    if (keyHash !== lastMetaKeyHash || now - lastMetaSentAt >= 250 || enriched.isMatchOver) {
+      lastMetaKeyHash = keyHash;
+      lastMetaSentAt = now;
+      io.to(room.code).emit('battle:meta', encodeSnapshotMetaPacket(enriched));
     }
   };
 
@@ -1988,9 +2038,13 @@ async function startServer() {
     });
 
     // 10. Every seated player (Host & Guest equally) sends battle input -> validated & fed straight into server-authoritative GameEngine
-    socket.on('battle:input', (payload: unknown) => {
-      if (!checkRateLimit(socket.id, 'battle_input', 120, 1000)) return;
-      const membership = socketToRoom.get(socket.id);
+    const applyValidatedBattleInput = (
+      socketId: string,
+      seq: number,
+      cleanActions: Record<ControlAction, boolean>,
+      dtd: -1 | 0 | 1
+    ) => {
+      const membership = socketToRoom.get(socketId);
       if (!membership) return;
       const room = rooms.get(membership.code);
       if (!room || room.status !== 'playing' || !room.simEngine) return;
@@ -2001,19 +2055,8 @@ async function startServer() {
       const fighterIndex = seatedOrder.findIndex((p) => p.id === membership.memberId);
       if (fighterIndex < 0) return;
 
-      if (!payload || typeof payload !== 'object') return;
-      const p = payload as Record<string, unknown>;
-      const seq = Number(p.seq);
       const prevSeq = room.lastInputSeqByMember.get(membership.memberId) ?? -1;
       if (!Number.isInteger(seq) || seq < 0 || seq <= prevSeq) return;
-      if (!p.actions || typeof p.actions !== 'object') return;
-
-      const rawActions = p.actions as Record<string, unknown>;
-      const cleanActions = {} as Record<ControlAction, boolean>;
-      for (const act of CONTROL_ACTIONS) {
-        cleanActions[act] = Boolean(rawActions[act]);
-      }
-      const dtd = p.doubleTapDashDir === -1 || p.doubleTapDashDir === 1 ? p.doubleTapDashDir : 0;
 
       room.lastInputSeqByMember.set(membership.memberId, seq);
       room.lastActivityAt = Date.now();
@@ -2023,6 +2066,39 @@ async function startServer() {
         doubleTapDashDir: dtd,
         fighterIndex,
       });
+    };
+
+    socket.on('battle:input_bin', (raw: unknown) => {
+      if (!checkRateLimit(socket.id, 'battle_input', 160, 1000)) return;
+      const decoded = decodeInputPacketBinary(raw);
+      if (!decoded) return;
+      const cleanActions = {} as Record<ControlAction, boolean>;
+      for (const act of CONTROL_ACTIONS) {
+        cleanActions[act] = Boolean(decoded.actions[act]);
+      }
+      const dtd: -1 | 0 | 1 =
+        decoded.doubleTapDashDir === -1 || decoded.doubleTapDashDir === 1
+          ? decoded.doubleTapDashDir
+          : 0;
+      applyValidatedBattleInput(socket.id, decoded.seq, cleanActions, dtd);
+    });
+
+    socket.on('battle:input', (payload: unknown) => {
+      if (!checkRateLimit(socket.id, 'battle_input', 160, 1000)) return;
+      if (!payload || typeof payload !== 'object') return;
+      const p = payload as Record<string, unknown>;
+      const seq = Number(p.seq);
+      if (!p.actions || typeof p.actions !== 'object') return;
+
+      const rawActions = p.actions as Record<string, unknown>;
+      const cleanActions = {} as Record<ControlAction, boolean>;
+      for (const act of CONTROL_ACTIONS) {
+        cleanActions[act] = Boolean(rawActions[act]);
+      }
+      const dtd: -1 | 0 | 1 =
+        p.doubleTapDashDir === -1 || p.doubleTapDashDir === 1 ? p.doubleTapDashDir : 0;
+
+      applyValidatedBattleInput(socket.id, seq, cleanActions, dtd);
     });
 
     // 10b. Online Matchmaking Queue (Ranked matches same rank; Unranked matches anyone)

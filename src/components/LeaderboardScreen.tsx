@@ -48,10 +48,14 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
   const [season, setSeason] = useState<SeasonPublicState | null>(
     () => socialClient.getState().season ?? null
   );
+  const [rankThresholds, setRankThresholds] = useState(
+    () => socialClient.getState().rankThresholds
+  );
 
   useEffect(() => {
     return socialClient.subscribe((snap) => {
       setSeason(snap.season ?? null);
+      setRankThresholds({ ...snap.rankThresholds });
     });
   }, []);
 
@@ -172,14 +176,14 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
               const reward = rewardsList.find((r) => r.rankId === tier.id);
               const coins = reward?.coins ?? 0;
               const tickets = reward?.skinTickets ?? 0;
-              const minPts = reward?.minPoints ?? tier.minPoints;
+              const minPts = rankThresholds?.[tier.id] ?? tier.minPoints;
               return (
                 <div
                   key={tier.id}
                   className="rounded-xl border border-white/10 bg-slate-950/70 p-3 flex flex-col items-center text-center gap-1.5"
                   style={{ borderColor: `${tier.color}44` }}
                 >
-                  <RankBadgeCanvas points={tier.minPoints} size={40} />
+                  <RankBadgeCanvas points={minPts} size={40} />
                   <div className="text-xs font-extrabold tracking-wide" style={{ color: tier.color }}>
                     {tier.name}
                   </div>

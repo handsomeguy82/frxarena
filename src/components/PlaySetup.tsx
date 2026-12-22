@@ -7,7 +7,7 @@ import { ACCESSORIES } from '../game/shopData';
 import { formatSkinBuffSummary, getSkinById } from '../game/skins';
 import { WEATHER_CATALOG } from '../game/weather';
 import { soundEngine } from '../game/audio';
-import { BotDifficulty, GameMode, GameSettings, MatchConfig, WeatherType } from '../game/types';
+import { BotAntiFarmState, BotDifficulty, GameMode, GameSettings, MatchConfig, WeatherType } from '../game/types';
 import { CanvasCharacterPreview } from './CanvasCharacterPreview';
 
 interface PlaySetupProps {
@@ -23,6 +23,7 @@ interface PlaySetupProps {
   bossAttemptsLeft?: number;
   bossAttemptsLimit?: number;
   favoriteCharacters?: string[];
+  botAntiFarm?: BotAntiFarmState;
   onToggleFavorite?: (charId: string) => void;
   onStartBattle: (config: MatchConfig) => void;
   onBack: () => void;
@@ -41,6 +42,7 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
   bossAttemptsLeft = 3,
   bossAttemptsLimit = 3,
   favoriteCharacters = [],
+  botAntiFarm,
   onToggleFavorite,
   onStartBattle,
   onBack,
@@ -99,21 +101,36 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
 
     const resolvedP1Id =
       p1Id === 'random'
-        ? pickRandomFrom(unlockedCharacters, 'doraemon')
+        ? pickRandomFrom(
+            mode === 'local_1v1' ? CHARACTERS.map((c) => c.id) : unlockedCharacters,
+            'doraemon'
+          )
         : p1Id;
 
-    const resolvedP2Id =
+    const nowMs = Date.now();
+    const bannedMap = botAntiFarm?.bannedUntilByChar || {};
+    const isCharBannedForBot = (cid: string) => (bannedMap[cid] || 0) > nowMs;
+    const nonBannedPool = CHARACTERS.map((c) => c.id).filter((id) => !isCharBannedForBot(id));
+
+    let resolvedP2Id =
       mode === 'boss'
         ? RAID_BOSS_ID
-        : p2Id === 'random' && mode !== 'local_1v1'
-          ? pickRandomFrom(CHARACTERS.map((c) => c.id), 'doraemon')
-          : p2Id === 'random'
-            ? pickRandomFrom(unlockedCharacters, 'doraemon')
-            : p2Id;
+        : p2Id === 'random'
+          ? pickRandomFrom(mode === 'vs_bot' && nonBannedPool.length > 0 ? nonBannedPool : CHARACTERS.map((c) => c.id), 'doraemon')
+          : p2Id;
+
+    if (mode === 'vs_bot' && isCharBannedForBot(resolvedP2Id)) {
+      resolvedP2Id = pickRandomFrom(nonBannedPool.length > 0 ? nonBannedPool : CHARACTERS.map((c) => c.id), 'doraemon');
+    }
+
+    const triggerBotRage =
+      mode === 'vs_bot' &&
+      Boolean(botAntiFarm && botAntiFarm.charId === resolvedP2Id && botAntiFarm.streak >= 20);
 
     onStartBattle({
       mode,
       botDifficulty,
+      botRageActive: triggerBotRage,
       mapId: resolvedMapId,
       p1CharacterId: resolvedP1Id,
       p2CharacterId: resolvedP2Id,
@@ -195,6 +212,9 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
                     if (item.id === 'boss') {
                       setSelectingFor(0);
                     }
+                    if (item.id !== 'local_1v1' && p1Id !== 'random' && !unlockedCharacters.includes(p1Id)) {
+                      setP1Id(unlockedCharacters[0] || 'doraemon');
+                    }
                   }}
                   className={`flex items-center justify-center gap-1.5 py-2.5 px-2 min-h-[44px] rounded-lg text-xs font-semibold border transition-all active:scale-95 ${
                     active
@@ -212,7 +232,7 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
           <div className="text-[11px] text-slate-400 bg-[#0F131F] border border-slate-800 rounded-lg px-3 py-2 leading-snug">
             {mode === 'vs_bot' && 'Đấu đối kháng tiêu chuẩn với Bot AI theo thể thức BO.'}
             {mode === 'boss' && 'Khiêu chiến Hắc Đế Hư Không (4 Pha theo ngưỡng HP, 3 tuyệt kỹ mỗi Pha kèm cảnh báo né đòn & Cuồng Nộ khi quá giờ).'}
-            {mode === 'local_1v1' && 'Hai người chơi cùng chiến đấu trên một bàn phím hoặc màn hình.'}
+            {mode === 'local_1v1' && 'Hai người chơi cùng chiến đấu trên một bàn phím hoặc màn hình (mở khóa toàn bộ nhân vật!).'}
             {mode === 'practice' && 'Luyện tập combo tự do với Dummy 4.000 HP bất tử trên sàn phẳng.'}
           </div>
 
@@ -552,7 +572,9 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
               <p className="text-[11px] sm:text-xs text-slate-400 truncate">
                 {p1Def
                   ? p1Def.archetype
-                  : `${unlockedCharacters.length} nhân vật`}
+                  : mode === 'local_1v1'
+                    ? `${CHARACTERS.length} nhân vật`
+                    : `${unlockedCharacters.length} nhân vật`}
               </p>
               {p1Skin && (
                 <div className="mt-1 text-[10px] font-bold text-purple-300 line-clamp-2">
@@ -643,12 +665,15 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
                 )}
               </div>
               <p className="text-[11px] sm:text-xs text-slate-400 truncate">
-                {p2Def
-                  ? p2Def.archetype
-                  : mode !== 'local_1v1'
-                    ? `${CHARACTERS.length} nhân vật`
-                    : `${unlockedCharacters.length} nhân vật`}
+                {p2Def ? p2Def.archetype : `${CHARACTERS.length} nhân vật`}
               </p>
+              {mode === 'vs_bot' && p2Def && botAntiFarm?.charId === p2Def.id && botAntiFarm.streak > 0 && (
+                <div className={`mt-1 text-[10px] font-bold ${botAntiFarm.streak >= 20 ? 'text-rose-400' : 'text-amber-300'}`}>
+                  {botAntiFarm.streak >= 20
+                    ? '⚠ Trận tới Bot NỔI ĐIÊN (x2 HP/DMG, -50% CD)!'
+                    : `Chuỗi ép Bot ${p2Def.name}: ${botAntiFarm.streak}/20`}
+                </div>
+              )}
             </div>
           </div>
           {unlockedAccessories.length > 0 && mode !== 'boss' && (
@@ -750,14 +775,21 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
             )}
 
             {CHARACTERS.map((char) => {
+              const isLocal1v1 = mode === 'local_1v1';
               const owned = unlockedCharacters.includes(char.id);
+              const unlockedForMode = owned || isLocal1v1;
               const isP1 = !p1IsRandom && p1Id === char.id;
               const isP2 = !p2IsRandom && mode !== 'boss' && p2Id === char.id;
               const isFav = favoriteCharacters.includes(char.id);
+              const bannedUntil = mode === 'vs_bot' && selectingFor === 1 ? (botAntiFarm?.bannedUntilByChar?.[char.id] || 0) : 0;
+              const banMinsLeft = bannedUntil > Date.now() ? Math.ceil((bannedUntil - Date.now()) / 60000) : 0;
+              const isBannedForBot = banMinsLeft > 0;
               const selectable =
                 selectingFor === 1 && mode === 'boss'
                   ? false
-                  : owned || (selectingFor === 1 && mode !== 'local_1v1');
+                  : isBannedForBot
+                    ? false
+                    : unlockedForMode || selectingFor === 1;
 
               return (
                 <div key={char.id} className="relative">
@@ -770,15 +802,17 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
                       else setP2Id(char.id);
                     }}
                     className={`w-full h-full relative p-2 rounded-lg border flex flex-col items-center gap-1 transition-all active:scale-95 min-h-[84px] ${
-                      isP1 && isP2
-                        ? 'border-amber-400 bg-[#1D2436]'
-                        : isP1
-                          ? 'border-red-500 bg-red-950/30'
-                          : isP2
-                            ? 'border-blue-500 bg-blue-950/30'
-                            : selectable
-                              ? 'border-slate-800 bg-[#0F131F] hover:border-slate-600'
-                              : 'border-slate-900 bg-[#0B0D14] opacity-45 cursor-not-allowed'
+                      isBannedForBot
+                        ? 'border-rose-600/60 bg-rose-950/35 opacity-60 cursor-not-allowed'
+                        : isP1 && isP2
+                          ? 'border-amber-400 bg-[#1D2436]'
+                          : isP1
+                            ? 'border-red-500 bg-red-950/30'
+                            : isP2
+                              ? 'border-blue-500 bg-blue-950/30'
+                              : selectable
+                                ? 'border-slate-800 bg-[#0F131F] hover:border-slate-600'
+                                : 'border-slate-900 bg-[#0B0D14] opacity-45 cursor-not-allowed'
                     }`}
                   >
                     <CanvasCharacterPreview
@@ -791,16 +825,20 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
                       {char.name}
                     </span>
                     <div className="absolute top-1 left-1 flex items-center gap-1">
-                      {owned && (
+                      {isBannedForBot ? (
+                        <span className="font-mono-num text-[9px] font-bold px-1 rounded bg-rose-600 text-white">
+                          Cấm {banMinsLeft}p
+                        </span>
+                      ) : unlockedForMode ? (
                         <span className="font-mono-num text-[9px] font-bold px-1 rounded bg-amber-500/20 text-amber-300">
                           Lv.{Math.max(1, characterLevels[char.id] || 1)}
                         </span>
-                      )}
-                      {equippedSkins[char.id] && (
+                      ) : null}
+                      {equippedSkins[char.id] && !isBannedForBot && (
                         <span className="w-2.5 h-2.5 rounded-full bg-purple-400 ring-2 ring-[#0B0D14]" />
                       )}
                     </div>
-                    {!owned && (
+                    {!unlockedForMode && (
                       <Lock className="w-3 h-3 text-slate-400 absolute bottom-7 right-1.5" />
                     )}
                   </button>

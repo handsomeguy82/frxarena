@@ -5,7 +5,10 @@ export type NameplateStyle =
   | 'moonlit_night'
   | 'cosmic_nebula'
   | 'twilight_stardust'
-  | 'solar_ember';
+  | 'solar_ember'
+  | 'holly_ribbon'
+  | 'moonlit_petals'
+  | 'velvet_frost';
 
 export type DiscordFrameEffect =
   | 'sakura'
@@ -20,6 +23,9 @@ export type DiscordFrameEffect =
   | 'dragon'
   | 'butterfly'
   | 'nitro_prism'
+  | 'holly_garland'
+  | 'silver_briar'
+  | 'starlight_lace'
   | 'mythical_exclusive'
   | 'duck_exclusive';
 
@@ -257,6 +263,43 @@ export const COSMETICS_CATALOG: CosmeticDef[] = [
     frameBadge: 'NITRO PRISM',
     discordEffect: 'nitro_prism',
   },
+  // ---- New Festive & Floral Luxury Profile Frames (980 - 1200 xu) ----
+  {
+    id: 'frame_starlight_lace',
+    name: 'Khung Ren Ánh Sao (Bạch Ngân)',
+    category: 'profile_frame',
+    price: 980,
+    description: 'Họa tiết ren bạc ánh tím uốn lượn 4 góc kèm sao pha lê lấp lánh dịu mắt. Thuần trang trí, 0% PvP.',
+    primaryColor: '#E0E7FF',
+    secondaryColor: '#C4B5FD',
+    frameClass: 'ring-2 ring-purple-200/80 shadow-[0_0_30px_rgba(216,180,254,0.5),0_0_16px_rgba(248,250,252,0.28)] border-indigo-200/75',
+    frameBadge: 'REN ÁNH SAO',
+    discordEffect: 'starlight_lace',
+  },
+  {
+    id: 'frame_holly_garland',
+    name: 'Khung Vòng Thông Nơ Đỏ',
+    category: 'profile_frame',
+    price: 1150,
+    description: 'Vòng thông Giáng Sinh xanh thẫm viền trên dưới, nơ đỏ lụa nổi bật ở đỉnh, chuông vàng hai góc và quả mọng lấp lánh. 0% PvP.',
+    primaryColor: '#F87171',
+    secondaryColor: '#166534',
+    frameClass: 'ring-2 ring-emerald-700/90 shadow-[0_0_32px_rgba(220,38,38,0.45),0_0_18px_rgba(34,197,94,0.28)] border-red-500/75',
+    frameBadge: 'GIÁNG SINH',
+    discordEffect: 'holly_garland',
+  },
+  {
+    id: 'frame_silver_briar',
+    name: 'Khung Hoa Hồng Trắng (Bạc Cổ Điển)',
+    category: 'profile_frame',
+    price: 1200,
+    description: 'Cổng dây leo bạc ánh oải hương chạm khắc tinh xảo với đóa hoa hồng trắng ngà tỏa sáng hai đầu hồ sơ. 0% PvP.',
+    primaryColor: '#F8FAFC',
+    secondaryColor: '#A5B4FC',
+    frameClass: 'ring-2 ring-indigo-200/85 shadow-[0_0_34px_rgba(199,210,254,0.52),0_0_18px_rgba(255,255,255,0.28)] border-slate-200/80',
+    frameBadge: 'BẠCH HỒNG',
+    discordEffect: 'silver_briar',
+  },
 
   // ===================== VICTORY / FINISHER EFFECTS =====================
   {
@@ -453,6 +496,37 @@ export const COSMETICS_CATALOG: CosmeticDef[] = [
     primaryColor: '#FB923C',
     secondaryColor: '#FDE047',
     nameplateStyle: 'solar_ember',
+  },
+  // ---- New Festive & Floral Luxury Nameplates (720 - 880 xu) ----
+  {
+    id: 'nameplate_velvet_frost',
+    name: 'Bảng Tên: Đêm Tuyết Chuông Vàng',
+    category: 'nameplate',
+    price: 720,
+    description: 'Nền nhung xanh đêm phủ tuyết rơi nhẹ, cành thông băng sương và ánh đèn bokeh vàng ấm. 0% PvP.',
+    primaryColor: '#FDE68A',
+    secondaryColor: '#34D399',
+    nameplateStyle: 'velvet_frost',
+  },
+  {
+    id: 'nameplate_holly_ribbon',
+    name: 'Bảng Tên: Nơ Đỏ Giáng Sinh',
+    category: 'nameplate',
+    price: 780,
+    description: 'Nền xanh thông trầm ấm với nơ ruy băng đỏ lụa uốn lượn, nhánh lá nhựa ruồi, quả mọng đỏ và ánh sao vàng. 0% PvP.',
+    primaryColor: '#EF4444',
+    secondaryColor: '#22C55E',
+    nameplateStyle: 'holly_ribbon',
+  },
+  {
+    id: 'nameplate_moonlit_petals',
+    name: 'Bảng Tên: Cánh Hoa Ánh Trăng',
+    category: 'nameplate',
+    price: 880,
+    description: 'Nền đêm oải hương huyền bí với những cánh hoa trắng phát sáng bồng bềnh và tinh tú lấp lánh. 0% PvP.',
+    primaryColor: '#F5F3FF',
+    secondaryColor: '#C4B5FD',
+    nameplateStyle: 'moonlit_petals',
   },
 
   // ===================== EXCLUSIVE ACHIEVEMENT COSMETICS (NOT COUNTED IN THE 30 SHOP ITEMS) =====================

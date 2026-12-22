@@ -173,12 +173,12 @@ export const StatisticsScreen: React.FC<StatsScreenProps> = ({ stats, onBack }) 
                       )}
                     </div>
                     <div className="flex flex-col items-end gap-1 shrink-0">
-                      {!ach.exclusiveReward && ach.reward > 0 && (
+                      {ach.reward > 0 && (
                         <div className="font-mono-num text-sm font-bold text-amber-400">
-                          +{ach.reward} Xu
+                          +{ach.reward.toLocaleString('vi-VN')} Xu
                         </div>
                       )}
-                      {!ach.exclusiveReward && ach.ticketReward && ach.ticketReward > 0 && (
+                      {ach.ticketReward && ach.ticketReward > 0 && (
                         <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-purple-500/20 border border-purple-400/40 font-mono-num text-[11px] font-bold text-purple-200">
                           <Ticket className="w-3 h-3 text-purple-300" />
                           +{ach.ticketReward} Vé

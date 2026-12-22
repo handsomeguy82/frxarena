@@ -2,7 +2,12 @@ import { io, Socket } from 'socket.io-client';
 import { getAuthToken } from './authToken';
 import { soundEngine } from './audio';
 import {
+  decodeSnapshotBinary,
+  encodeInputPacketBinary,
+} from './systems/netCodec';
+import {
   MatchResult,
+  NetBattleMetaPacket,
   NetBattleSnapshot,
   OnlineChatMessage,
   OnlineQueueMode,
@@ -453,6 +458,63 @@ class OnlineClientService {
       }
     });
 
+    socket.on('battle:bin', (raw: unknown) => {
+      const snap = decodeSnapshotBinary(raw);
+      if (!snap) return;
+      if (!snap.isMatchOver) {
+        const prev = this.lastSnapshotCache;
+        if (prev && prev.fighters.length === snap.fighters.length) {
+          for (let i = 0; i < snap.fighters.length; i++) {
+            const p = prev.fighters[i];
+            const n = snap.fighters[i];
+            if (n.playerName === undefined && p.playerName !== undefined) n.playerName = p.playerName;
+            if (n.skinId === undefined && p.skinId !== undefined) n.skinId = p.skinId;
+            if (n.modelSwapId === undefined && p.modelSwapId !== undefined) n.modelSwapId = p.modelSwapId;
+            if (n.skillMaxCooldowns === undefined && p.skillMaxCooldowns !== undefined) {
+              n.skillMaxCooldowns = p.skillMaxCooldowns;
+            }
+            if (n.roundsWon === undefined && p.roundsWon !== undefined) n.roundsWon = p.roundsWon;
+            if (n.damageDealt === undefined && p.damageDealt !== undefined) n.damageDealt = p.damageDealt;
+            if (n.maxCombo === undefined && p.maxCombo !== undefined) n.maxCombo = p.maxCombo;
+            if (n.critsLanded === undefined && p.critsLanded !== undefined) n.critsLanded = p.critsLanded;
+            if (n.kills === undefined && p.kills !== undefined) n.kills = p.kills;
+            if (n.skillsUsed === undefined && p.skillsUsed !== undefined) n.skillsUsed = p.skillsUsed;
+            if (n.buffs === undefined && p.buffs !== undefined) n.buffs = p.buffs;
+            if (n.copyReadySkills === undefined && p.copyReadySkills !== undefined) {
+              n.copyReadySkills = p.copyReadySkills;
+            }
+            if (n.adaptedSkillNames === undefined && p.adaptedSkillNames !== undefined) {
+              n.adaptedSkillNames = p.adaptedSkillNames;
+            }
+          }
+        }
+        this.lastSnapshotCache = snap;
+      } else {
+        this.lastSnapshotCache = null;
+      }
+    });
+
+    socket.on('battle:meta', (meta: NetBattleMetaPacket) => {
+      if (!meta || !Array.isArray(meta.fighters) || !this.lastSnapshotCache) return;
+      for (const fm of meta.fighters) {
+        const target = this.lastSnapshotCache.fighters[fm.index];
+        if (!target) continue;
+        target.roundsWon = fm.roundsWon;
+        target.damageDealt = fm.damageDealt;
+        target.maxCombo = fm.maxCombo;
+        target.critsLanded = fm.critsLanded;
+        target.kills = fm.kills;
+        target.skillsUsed = fm.skillsUsed;
+        if (fm.playerName !== undefined) target.playerName = fm.playerName;
+        if (fm.skinId !== undefined) target.skinId = fm.skinId;
+        if (fm.modelSwapId !== undefined) target.modelSwapId = fm.modelSwapId;
+        if (fm.skillMaxCooldowns !== undefined) target.skillMaxCooldowns = fm.skillMaxCooldowns;
+        target.copyReadySkills = fm.copyReadySkills;
+        target.adaptedSkillNames = fm.adaptedSkillNames;
+        target.buffs = fm.buffs;
+      }
+    });
+
     socket.on('battle:match_over', () => {
       this.lastSnapshotCache = null;
     });
@@ -753,10 +815,11 @@ class OnlineClientService {
 
   public sendInput(packet: RemoteInputPacket): void {
     if (!this.socket?.connected || (this.state.role !== 'host' && this.state.role !== 'guest')) return;
+    const bin = encodeInputPacketBinary(packet);
     if (packet.isHeartbeat) {
-      this.socket.volatile.emit('battle:input', packet);
+      this.socket.volatile.emit('battle:input_bin', bin);
     } else {
-      this.socket.emit('battle:input', packet);
+      this.socket.emit('battle:input_bin', bin);
     }
   }
 

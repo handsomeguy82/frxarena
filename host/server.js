@@ -14648,6 +14648,7 @@ var GameEngine = class _GameEngine {
     this.roundIntroTimer = 1.6;
     this.roundEndTimer = 0;
     this.isMatchOver = false;
+    this.matchResultApplied = false;
     this.paused = false;
     this.p1MinHpPct = 1;
     this.roundPerfectExpertEarned = false;
@@ -15574,6 +15575,7 @@ var GameEngine = class _GameEngine {
     this.roundEndTimer = 0;
     this.rageCutin = null;
     this.isMatchOver = false;
+    this.matchResultApplied = false;
     this.zones = [];
     this.minions = [];
     this.pool.clearAll();
@@ -15605,6 +15607,7 @@ var GameEngine = class _GameEngine {
     this.roundEndTimer = 0;
     this.rageCutin = null;
     this.isMatchOver = false;
+    this.matchResultApplied = false;
     this.zones = [];
     this.minions = [];
     this.pool.clearAll();
@@ -16060,7 +16063,8 @@ var GameEngine = class _GameEngine {
     return this.input.exportLocalActions(0);
   }
   applyAuthoritativeMatchResult(result) {
-    if (!this.isOnlineGuest || this.isMatchOver) return;
+    if (!this.isOnlineGuest || this.matchResultApplied) return;
+    this.matchResultApplied = true;
     this.isMatchOver = true;
     const localIdx = this.config.localPlayerIndex ?? 1;
     const localTeam = this.config.teamFighters?.[localIdx]?.team ?? 1;

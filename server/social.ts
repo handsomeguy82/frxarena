@@ -14,7 +14,14 @@ import {
   sanitizeOwnedCosmetics,
 } from '../src/game/cosmetics';
 import { syncMissionPeriods } from '../src/game/missions';
-import { RANK_BALANCE, TITLES_CATALOG, getBossWinRankPoints, getBotWinRankPoints } from '../src/game/ranks';
+import {
+  RANK_BALANCE,
+  TITLES_CATALOG,
+  getBossLossRankPoints,
+  getBossWinRankPoints,
+  getBotLossRankPoints,
+  getBotWinRankPoints,
+} from '../src/game/ranks';
 import {
   ACCESSORIES,
   ACHIEVEMENTS,
@@ -36,20 +43,26 @@ import {
 } from '../src/game/skins';
 import { STARTER_CHARACTER_IDS } from '../src/game/storage';
 import type {
+  ActiveBoostsState,
   CharacterSkinDef,
   ComboHighlightClip,
   BossDailyState,
+  DailyShopItemId,
+  DailyShopState,
   DailyWheelState,
+  GachaBragPayload,
   LeaderboardCategory,
   LeaderboardEntry,
   LeaderboardPeriod,
   MissionState,
   PlayerStats,
+  ProfileVisibility,
   PublicPlayerProfile,
   SeasonConfig,
   SeasonPublicState,
   WhatsNewPayload,
 } from '../src/game/types';
+import type { RankThresholdsConfig } from '../src/game/ranks';
 import {
   authLockoutGuard,
   formatLockoutDuration,
@@ -59,10 +72,12 @@ import {
   executeSeasonReset,
   getSeasonState,
   shouldAutoResetSeason,
+  syncSeasonRewardThresholds,
   updateSeasonConfig,
 } from './season';
 import {
   appendDirectMessage,
+  buyDailyShopItem,
   consumeMatchVerificationToken,
   createSession,
   createUser,
@@ -81,6 +96,7 @@ import {
   getAdminUserId,
   getAllGiftCodes,
   getAllUsers,
+  getDailyShopState,
   getDbStorageInfo,
   getDirectMessages,
   getDirectMessageSummary,
@@ -88,6 +104,7 @@ import {
   getGiftCode,
   getLeaderboardEntries,
   getMatchComboClip,
+  getRankThresholdsState,
   getUserById,
   getUserByUsername,
   getWhatsNewState,
@@ -101,6 +118,7 @@ import {
   scheduleSave,
   setAdminUserId,
   setCustomWhatsNewEnabled,
+  setRankThresholdsState,
   setWhatsNewState,
   setX2CoinBoost,
   toPublicPlayerProfile,
@@ -179,6 +197,8 @@ export interface AdminUserSummary {
   ownedSkinsCount: number;
   ownedCosmeticsCount?: number;
   unlockedTitlesCount?: number;
+  isBanned?: boolean;
+  banReason?: string;
 }
 
 export interface PublicUserDirectoryEntry {
@@ -192,6 +212,8 @@ export interface CloudProfileSyncData {
   coins: number;
   rankPoints: number;
   profileHidden: boolean;
+  profileVisibility?: ProfileVisibility;
+  activeBoosts?: ActiveBoostsState;
   equippedTitle: string;
   unlockedTitles: string[];
   ownedSkins: string[];
@@ -263,6 +285,9 @@ interface AckResult {
   rooms?: AdminRoomSummary[];
   auditLogs?: AdminAuditEntry[];
   season?: SeasonPublicState;
+  dailyShop?: DailyShopState;
+  rankThresholds?: RankThresholdsConfig;
+  banned?: boolean;
   rewardedCount?: number;
   adminUnlocked?: boolean;
   adminUserId?: string | null;
@@ -387,6 +412,20 @@ export function toCloudProfileSyncData(user: DbUser): CloudProfileSyncData {
     coins: user.coins,
     rankPoints: user.rankPoints,
     profileHidden: user.profileHidden,
+    profileVisibility:
+      user.profileVisibility === 'public' ||
+      user.profileVisibility === 'friends' ||
+      user.profileVisibility === 'private'
+        ? user.profileVisibility
+        : user.profileHidden
+          ? 'private'
+          : 'public',
+    activeBoosts: {
+      luckUntil: Number.isFinite(user.activeBoosts?.luckUntil) ? Number(user.activeBoosts?.luckUntil) : 0,
+      coinUntil: Number.isFinite(user.activeBoosts?.coinUntil) ? Number(user.activeBoosts?.coinUntil) : 0,
+      damageUntil: Number.isFinite(user.activeBoosts?.damageUntil) ? Number(user.activeBoosts?.damageUntil) : 0,
+      regenUntil: Number.isFinite(user.activeBoosts?.regenUntil) ? Number(user.activeBoosts?.regenUntil) : 0,
+    },
     equippedTitle: user.equippedTitle,
     unlockedTitles: [...user.unlockedTitles],
     ownedSkins: [...user.ownedSkins],
@@ -579,10 +618,14 @@ export function recordServerValidatedMatchResult(
       // Unranked matches do NOT affect RP
       rankDelta = 0;
     }
-  } else if (mode === 'boss' && input.won) {
-    rankDelta = getBossWinRankPoints(input.botDifficulty, Boolean(input.bossNoHpLost));
-  } else if (mode === 'vs_bot' && input.won && input.botDifficulty && input.botDifficulty !== 'easy') {
-    rankDelta = getBotWinRankPoints(input.botDifficulty, input.totalRounds);
+  } else if (mode === 'boss') {
+    rankDelta = input.won
+      ? getBossWinRankPoints(input.botDifficulty, Boolean(input.bossNoHpLost))
+      : getBossLossRankPoints(input.botDifficulty, input.totalRounds);
+  } else if (mode === 'vs_bot' && input.botDifficulty && input.botDifficulty !== 'easy') {
+    rankDelta = input.won
+      ? getBotWinRankPoints(input.botDifficulty, input.totalRounds)
+      : getBotLossRankPoints(input.botDifficulty, input.totalRounds);
   }
   if (rankDelta !== 0) {
     user.rankPoints = Math.max(0, user.rankPoints + rankDelta);
@@ -629,7 +672,7 @@ export function recordServerValidatedMatchResult(
   if (user.wins >= 1 && !user.unlockedTitles.includes('title_rookie')) {
     user.unlockedTitles.push('title_rookie');
   }
-  if (user.rankPoints >= 2600 && !user.unlockedTitles.includes('title_legend')) {
+  if (user.rankPoints >= getRankThresholdsState().huyen_thoai && !user.unlockedTitles.includes('title_legend')) {
     user.unlockedTitles.push('title_legend');
     newlyUnlockedTitles.push('title_legend');
   }
@@ -678,7 +721,11 @@ export function recordServerValidatedMatchResult(
 
   if (typeof input.coinsAwarded === 'number' && input.coinsAwarded > 0) {
     const maxAwardCap = mode === 'boss' || input.isRaid ? 4000 : 2500;
-    const awarded = Math.min(maxAwardCap, Math.floor(input.coinsAwarded));
+    const coinBoostActive = Number(user.activeBoosts?.coinUntil || 0) > Date.now();
+    const boostedBase = coinBoostActive
+      ? Math.round(input.coinsAwarded * 1.25)
+      : Math.floor(input.coinsAwarded);
+    const awarded = Math.min(maxAwardCap, boostedBase);
     user.coins = Math.min(9999999, user.coins + awarded);
     user.stats.totalCoinsEarned = Math.min(99999999, (user.stats.totalCoinsEarned || 0) + awarded);
   }
@@ -894,6 +941,8 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
       ownedSkinsCount: u.ownedSkins.length,
       ownedCosmeticsCount: sanitizeOwnedCosmetics(u.ownedCosmetics).length,
       unlockedTitlesCount: (u.unlockedTitles || []).length,
+      isBanned: Boolean(u.isBanned),
+      banReason: u.banReason || '',
     }));
   };
 
@@ -908,6 +957,8 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
     auditLogs: adminAuditLogs.slice(0, 40),
     season: getSeasonState(),
     adminUserId: getAdminUserId(),
+    rankThresholds: getRankThresholdsState(),
+    dailyShop: getDailyShopState(),
   });
 
   const emitAdminStateToAdmins = () => {
@@ -940,6 +991,8 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
     socket.emit('events:state', getEventsState());
     socket.emit('whatsnew:state', getWhatsNewState());
     socket.emit('season:state', getSeasonState());
+    socket.emit('ranks:thresholds', getRankThresholdsState());
+    socket.emit('daily_shop:state', getDailyShopState());
     broadcastPresenceDebounced();
 
     // Handshake token auto-login
@@ -951,7 +1004,16 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
     if (handshakeToken) {
       const matched = findSessionByToken(handshakeToken);
       if (matched) {
-        bindSocketUser(socket, matched.user, handshakeToken);
+        if (matched.user.isBanned) {
+          deleteSessionByToken(handshakeToken);
+          const banMsg = matched.user.banReason
+            ? `Tài khoản của bạn đã bị khóa (BAN). Lý do: ${matched.user.banReason}`
+            : 'Tài khoản của bạn đã bị khóa (BAN) bởi Quản trị viên.';
+          socket.emit('auth:banned', { reason: matched.user.banReason || '', message: banMsg });
+          socket.emit('auth:state', { user: null, invalidToken: true, banned: true, banMessage: banMsg });
+        } else {
+          bindSocketUser(socket, matched.user, handshakeToken);
+        }
       } else {
         socket.emit('auth:state', { user: null, invalidToken: true });
       }
@@ -1091,6 +1153,15 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
       const valid = await verifyPassword(password, user.passwordHash);
       if (!valid) {
         registerFail();
+        return;
+      }
+
+      if (user.isBanned) {
+        const banMsg = user.banReason
+          ? `Tài khoản của bạn đã bị khóa (BAN). Lý do: ${user.banReason}`
+          : 'Tài khoản của bạn đã bị khóa (BAN) bởi Quản trị viên.';
+        socket.emit('auth:banned', { reason: user.banReason || '', message: banMsg });
+        ack?.({ ok: false, error: banMsg });
         return;
       }
 
@@ -2207,6 +2278,36 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
           detail = 'Reset toàn bộ chỉ số trận đấu';
           break;
         }
+        case 'ban_user': {
+          const reason =
+            typeof p.reason === 'string' && p.reason.trim()
+              ? p.reason.trim().slice(0, 180)
+              : 'Vi phạm quy định cộng đồng.';
+          target.isBanned = true;
+          target.banReason = reason;
+          target.bannedAt = Date.now();
+          detail = `BAN tài khoản (${reason})`;
+          const banMsg = `Tài khoản của bạn đã bị khóa (BAN). Lý do: ${reason}`;
+          const activeSids = userSockets.get(target.id);
+          if (activeSids) {
+            for (const sid of Array.from(activeSids)) {
+              const targetSock = io.sockets.sockets.get(sid);
+              const rawTok = socketToRawToken.get(sid);
+              if (rawTok) deleteSessionByToken(rawTok);
+              io.to(sid).emit('auth:banned', { reason, message: banMsg });
+              io.to(sid).emit('auth:state', { user: null, invalidToken: true, banned: true, banMessage: banMsg });
+              if (targetSock) unbindSocketUser(targetSock);
+            }
+          }
+          break;
+        }
+        case 'unban_user': {
+          target.isBanned = false;
+          target.banReason = '';
+          target.bannedAt = undefined;
+          detail = 'Gỡ BAN tài khoản';
+          break;
+        }
         default:
           ack?.({ ok: false, error: 'Thao tác không hợp lệ.' });
           return;
@@ -2220,6 +2321,64 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
         ok: true,
         message: `Đã cập nhật ${target.username}: ${detail}`,
         ...buildAdminSnapshotPayload(),
+      });
+    });
+
+    socket.on('admin:update_rank_thresholds', (payload: unknown, ack?: (res: AckResult) => void) => {
+      if (!adminSockets.has(socket.id)) {
+        ack?.({ ok: false, error: 'Chưa xác thực quyền Admin.' });
+        return;
+      }
+      const p = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+      const rawThresholds =
+        p.thresholds && typeof p.thresholds === 'object'
+          ? (p.thresholds as Record<string, unknown>)
+          : p;
+      const next = setRankThresholdsState(rawThresholds);
+      const updatedSeason = syncSeasonRewardThresholds(next);
+      io.emit('ranks:thresholds', next);
+      io.emit('season:state', updatedSeason);
+      pushAdminAudit('update_rank_thresholds', 'Hệ thống', `Bạc=${next.bac}, Vàng=${next.vang}, Bạch Kim=${next.bach_kim}, Kim Cương=${next.kim_cuong}, Huyền Thoại=${next.huyen_thoai}`);
+      emitAdminStateToAdmins();
+      ack?.({
+        ok: true,
+        message: 'Đã cập nhật mốc RP cho các bậc Rank!',
+        ...buildAdminSnapshotPayload(),
+        rankThresholds: next,
+        season: updatedSeason,
+      });
+    });
+
+    socket.on('daily_shop:get', (_payload: unknown, ack?: (res: AckResult) => void) => {
+      const shop = getDailyShopState();
+      ack?.({ ok: true, dailyShop: shop });
+      socket.emit('daily_shop:state', shop);
+    });
+
+    socket.on('daily_shop:buy', (payload: unknown, ack?: (res: AckResult) => void) => {
+      const me = getAuthedUser(socket);
+      if (!me) {
+        ack?.({ ok: false, error: 'Vui lòng đăng nhập để mua vật phẩm tại Shop Ngày!' });
+        return;
+      }
+      if (!checkSlidingLimit(`dshop_buy:${me.id}`, 15, 60000)) {
+        ack?.({ ok: false, error: 'Thao tác mua quá nhanh, vui lòng đợi.' });
+        return;
+      }
+      const p = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+      const itemId = p.itemId as DailyShopItemId;
+      const result = buyDailyShopItem(me, itemId);
+      if (!result.ok) {
+        ack?.({ ok: false, error: result.error, dailyShop: getDailyShopState() });
+        return;
+      }
+      io.emit('daily_shop:state', result.shop);
+      emitCloudProfileToUser(me.id);
+      ack?.({
+        ok: true,
+        message: `Đã mua ${result.item.name}! Còn lại ${result.item.stock} sản phẩm.`,
+        dailyShop: result.shop,
+        cloudProfile: toCloudProfileSyncData(me),
       });
     });
 
@@ -2562,7 +2721,8 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
         return;
       }
       const me = getAuthedUser(socket);
-      ack?.({ ok: true, publicProfile: toPublicPlayerProfile(target, me?.id === target.id) });
+      const isFriend = Boolean(me && target.friends.includes(me.id));
+      ack?.({ ok: true, publicProfile: toPublicPlayerProfile(target, me?.id === target.id, isFriend) });
     });
 
     socket.on('profile:update_settings', (payload: unknown, ack?: (res: AckResult) => void) => {
@@ -2576,8 +2736,16 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
         return;
       }
       const p = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
-      if (typeof p.profileHidden === 'boolean') {
+      if (
+        p.profileVisibility === 'public' ||
+        p.profileVisibility === 'friends' ||
+        p.profileVisibility === 'private'
+      ) {
+        me.profileVisibility = p.profileVisibility;
+        me.profileHidden = p.profileVisibility !== 'public';
+      } else if (typeof p.profileHidden === 'boolean') {
         me.profileHidden = p.profileHidden;
+        me.profileVisibility = p.profileHidden ? 'private' : 'public';
       }
       if (typeof p.equippedTitle === 'string') {
         const nextTitle = p.equippedTitle.trim();
@@ -2625,7 +2793,7 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
       }
       const p = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
       const amountRaw = Number(p.tickets ?? 1);
-      const tickets = Number.isFinite(amountRaw) ? Math.max(1, Math.min(5, Math.floor(amountRaw))) : 1;
+      const tickets = Number.isFinite(amountRaw) ? Math.max(1, Math.min(10, Math.floor(amountRaw))) : 1;
       me.skinTickets = Math.min(999, me.skinTickets + tickets);
       scheduleSave();
       ack?.({ ok: true, skinTickets: me.skinTickets, cloudProfile: toCloudProfileSyncData(me) });
@@ -2671,6 +2839,9 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
       let totalRefundCoins = 0;
       let hasUncommonPlusInBatch = false;
 
+      const luckBoostActive = Number(me.activeBoosts?.luckUntil || 0) > Date.now();
+      const luckBoostPct = luckBoostActive ? 0.10 : 0;
+
       for (let i = 0; i < count; i++) {
         const forceUncommonPlus = count === 10 && i === count - 1 && !hasUncommonPlusInBatch;
         const res = rollSkinGachaServer(
@@ -2678,7 +2849,8 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
           me.skinGachaPity,
           me.skinGachaLegendaryPity,
           forceUncommonPlus,
-          me.skinGachaMythicalPity || 0
+          me.skinGachaMythicalPity || 0,
+          luckBoostPct
         );
         const safeBuffs = getResolvedSkinBuffs(res.skin);
         const clampedBuff = clampSkinBuffValue(res.skin.buffValue, res.skin.rarity);
@@ -2705,7 +2877,7 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
         if (
           (safeSkin.rarity === 'legendary' ||
             safeSkin.rarity === 'mythical' ||
-            me.ownedSkins.length >= 8) &&
+            me.ownedSkins.length >= 5) &&
           !me.unlockedTitles.includes('title_skin_collector')
         ) {
           me.unlockedTitles.push('title_skin_collector');
@@ -2723,6 +2895,61 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
         skinTickets: me.skinTickets,
         ownedSkins: [...me.ownedSkins],
         cloudProfile: toCloudProfileSyncData(me),
+      });
+    });
+
+    socket.on('gacha:brag_skin', (payload: unknown, ack?: (res: AckResult) => void) => {
+      const me = getAuthedUser(socket);
+      if (!me) {
+        ack?.({ ok: false, error: 'Cần đăng nhập để khoe skin.' });
+        return;
+      }
+      if (!checkSlidingLimit(`gacha_brag:${me.id}`, 10, 60000)) {
+        ack?.({ ok: false, error: 'Bạn khoe hơi nhanh, vui lòng đợi chút.' });
+        return;
+      }
+      const p = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+      const skinId = typeof p.skinId === 'string' ? p.skinId.trim() : '';
+      const def = SKIN_BY_ID.get(skinId);
+      if (!def || (def.rarity !== 'legendary' && def.rarity !== 'mythical')) {
+        ack?.({ ok: false, error: 'Chỉ có thể khoe skin Legend hoặc Mythical.' });
+        return;
+      }
+      if (!me.ownedSkins.includes(skinId)) {
+        ack?.({ ok: false, error: 'Bạn chưa sở hữu skin này.' });
+        return;
+      }
+      const bragPayload: GachaBragPayload = {
+        id: crypto.randomUUID().slice(0, 12),
+        fromUserId: me.id,
+        fromUsername: me.username,
+        skinId: def.id,
+        skinName: def.name,
+        charId: def.charId,
+        rarity: def.rarity,
+        timestamp: Date.now(),
+      };
+      const rarityLabel = def.rarity === 'mythical' ? 'MYTHICAL ✨' : 'LEGEND ★';
+      let sentCount = 0;
+      for (const fid of me.friends) {
+        const friendSids = userSockets.get(fid);
+        if (friendSids && friendSids.size > 0) {
+          for (const sid of friendSids) {
+            io.to(sid).emit('social:gacha_brag', bragPayload);
+            io.to(sid).emit('social:notice', {
+              type: 'success',
+              text: `${me.username} vừa khoe skin ${rarityLabel}: ${def.name}!`,
+            });
+          }
+          sentCount += 1;
+        }
+      }
+      ack?.({
+        ok: true,
+        message:
+          sentCount > 0
+            ? `Đã khoe ${def.name} tới ${sentCount} bạn bè đang online!`
+            : `Đã gửi lời khoe ${def.name} (hiện chưa có bạn bè online).`,
       });
     });
 
@@ -2874,8 +3101,10 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
       if (targetUserId) {
         const target = getUserById(targetUserId);
         const me = getAuthedUser(socket);
-        if (target && target.profileHidden && me?.id !== target.id) {
-          ack?.({ ok: false, error: 'Người chơi này đang ẩn hồ sơ.' });
+        const isFriend = Boolean(me && target?.friends.includes(me.id));
+        const vis: ProfileVisibility = target?.profileVisibility || (target?.profileHidden ? 'private' : 'public');
+        if (target && me?.id !== target.id && (vis === 'private' || (vis === 'friends' && !isFriend))) {
+          ack?.({ ok: false, error: vis === 'friends' ? 'Hồ sơ này chỉ cho phép bạn bè xem.' : 'Người chơi này đang ẩn hồ sơ.' });
           return;
         }
       }

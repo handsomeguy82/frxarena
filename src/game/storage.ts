@@ -161,6 +161,9 @@ export const DEFAULT_SAVE_DATA: SaveData = {
   unlockedTitles: ['title_rookie'],
   equippedTitle: 'title_rookie',
   profileHidden: false,
+  profileVisibility: 'public',
+  activeBoosts: { luckUntil: 0, coinUntil: 0, damageUntil: 0, regenUntil: 0 },
+  botAntiFarm: { charId: '', streak: 0, bannedUntilByChar: {} },
   rankPoints: RANK_BALANCE.INITIAL_POINTS,
   fastestRaidMs: null,
   charMatchStats: {},
@@ -452,6 +455,36 @@ export function loadSaveData(): SaveData {
         return validSet.has(rawTitle) ? rawTitle : 'title_rookie';
       })(),
       profileHidden: Boolean(parsed.profileHidden),
+      profileVisibility:
+        parsed.profileVisibility === 'friends' || parsed.profileVisibility === 'private'
+          ? parsed.profileVisibility
+          : parsed.profileHidden
+            ? 'private'
+            : 'public',
+      activeBoosts: {
+        luckUntil: safeNum(parsed.activeBoosts?.luckUntil, 0, 0),
+        coinUntil: safeNum(parsed.activeBoosts?.coinUntil, 0, 0),
+        damageUntil: safeNum(parsed.activeBoosts?.damageUntil, 0, 0),
+        regenUntil: safeNum(parsed.activeBoosts?.regenUntil, 0, 0),
+      },
+      botAntiFarm: (() => {
+        const rawAf = parsed.botAntiFarm;
+        const bannedUntilByChar: Record<string, number> = {};
+        if (rawAf?.bannedUntilByChar && typeof rawAf.bannedUntilByChar === 'object') {
+          const now = Date.now();
+          for (const [k, v] of Object.entries(rawAf.bannedUntilByChar)) {
+            const n = Number(v);
+            if (typeof k === 'string' && Number.isFinite(n) && n > now) {
+              bannedUntilByChar[k] = Math.floor(n);
+            }
+          }
+        }
+        return {
+          charId: typeof rawAf?.charId === 'string' ? rawAf.charId : '',
+          streak: Math.max(0, Math.floor(safeNum(rawAf?.streak, 0, 0))),
+          bannedUntilByChar,
+        };
+      })(),
       rankPoints: Math.floor(safeNum(parsed.rankPoints, RANK_BALANCE.INITIAL_POINTS, 0)),
       fastestRaidMs:
         typeof parsed.fastestRaidMs === 'number' && Number.isFinite(parsed.fastestRaidMs) && parsed.fastestRaidMs > 0

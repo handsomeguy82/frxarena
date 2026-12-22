@@ -252,6 +252,8 @@ export interface TeamFighterConfig {
   victoryEffectId?: string | null;
   accessories: string[];
   accessoryLevels?: Record<string, number>;
+  damageBoostActive?: boolean;
+  regenBoostActive?: boolean;
 }
 
 export interface MatchConfig {
@@ -284,6 +286,10 @@ export interface MatchConfig {
   teamFighters?: TeamFighterConfig[];
   localPlayerIndex?: number;
   matchToken?: string;
+  /** Co-op Raid Boss: number of friends in the party (+10% all 7 stats per friend) */
+  raidFriendCount?: number;
+  /** Bot Anti-Farm Rage event active on match 21 */
+  botRageActive?: boolean;
 }
 
 export type OnlineQueueMode = 'unranked' | 'ranked';
@@ -323,7 +329,12 @@ export interface TrainingFrameDataSnapshot {
 
 export interface NetcodeStats {
   rttMs: number;
+  jitterMs: number;
+  packetLossPct: number;
+  interpDelayMs: number;
+  badNetwork: boolean;
   rollbacks: number;
+  actionRollbacks: number;
   maxRollbackFrames: number;
   predictedFrames: number;
   pendingInputs: number;
@@ -510,6 +521,7 @@ export interface MatchResult {
     skillsUsed: number;
     rageUsed?: number;
     blocksLanded?: number;
+    damageBlocked?: number;
     dashesUsed?: number;
     platformsBroken?: number;
   };
@@ -547,6 +559,9 @@ export interface MatchResult {
   koHighlight?: ComboHighlightClip;
   matchToken?: string;
   matchId?: string;
+  botRageActive?: boolean;
+  /** Number of unlocked characters at the end of match (optional helper) */
+  damageBlocked?: number;
 }
 
 export interface ReplayFrame {
@@ -669,6 +684,8 @@ export interface RecentMatchSummary {
 export type LeaderboardCategory = 'rank' | 'wins' | 'raid_speed' | 'combo' | 'achievements';
 export type LeaderboardPeriod = 'week' | 'season' | 'all';
 
+export type ProfileVisibility = 'public' | 'friends' | 'private';
+
 export interface LeaderboardEntry {
   rank: number;
   userId: string;
@@ -682,12 +699,15 @@ export interface LeaderboardEntry {
   matchesPlayed: number;
   favoriteCharId?: string;
   profileHidden?: boolean;
+  profileVisibility?: ProfileVisibility;
 }
 
 export interface PublicPlayerProfile {
   userId: string;
   username: string;
   profileHidden: boolean;
+  profileVisibility?: ProfileVisibility;
+  friendsOnlyBlocked?: boolean;
   rankPoints: number;
   equippedTitle: string;
   wins: number;
@@ -772,6 +792,7 @@ export interface PlayerStats {
   onlineWins?: number;
   onlineWinStreak?: number;
   onlineBestWinStreak?: number;
+  totalPlaytimeSeconds?: number;
   characterUpgradeProgress?: Record<string, CharacterUpgradeProgress>;
 }
 
@@ -839,6 +860,7 @@ export interface SaveData {
   unlockedTitles: string[];
   equippedTitle: string;
   profileHidden: boolean;
+  profileVisibility?: ProfileVisibility;
   rankPoints: number;
   fastestRaidMs: number | null;
   charMatchStats: Record<string, CharacterMatchSummary>;
@@ -851,6 +873,54 @@ export interface SaveData {
   bossDaily?: BossDailyState;
   favoriteCharacters?: string[];
   showcaseSkins?: string[];
+  activeBoosts?: ActiveBoostsState;
+  botAntiFarm?: BotAntiFarmState;
+}
+
+export interface ActiveBoostsState {
+  luckUntil: number;
+  coinUntil: number;
+  damageUntil?: number;
+  regenUntil?: number;
+}
+
+export interface BotAntiFarmState {
+  charId: string;
+  streak: number;
+  bannedUntilByChar: Record<string, number>;
+}
+
+export type DailyShopItemId =
+  | 'boost_luck_10m'
+  | 'boost_coin_10m'
+  | 'boost_damage_3m'
+  | 'boost_regen_3m';
+
+export interface DailyShopItemState {
+  id: DailyShopItemId;
+  name: string;
+  description: string;
+  price: number;
+  stock: number;
+  initialStock: number;
+  durationMs: number;
+  bonusPct: number;
+}
+
+export interface DailyShopState {
+  date: string;
+  items: DailyShopItemState[];
+}
+
+export interface GachaBragPayload {
+  id: string;
+  fromUserId: string;
+  fromUsername: string;
+  skinId: string;
+  skinName: string;
+  charId: string;
+  rarity: 'legendary' | 'mythical';
+  timestamp: number;
 }
 
 export type RemoteInputFlags = Record<ControlAction, boolean>;
@@ -948,7 +1018,7 @@ export interface NetFighterState {
     isHeavy: boolean;
   };
   skillCooldowns: [number, number, number];
-  skillMaxCooldowns: [number, number, number];
+  skillMaxCooldowns?: [number, number, number];
   dashCooldown: number;
   comboCount: number;
   comboMultiplier: number;
@@ -1033,13 +1103,42 @@ export interface NetFighterState {
   copyReadySkills?: string[];
   copyLockedThisRound?: boolean;
   adaptedSkillNames?: string[];
+  roundsWon?: number;
+  damageDealt?: number;
+  maxCombo?: number;
+  critsLanded?: number;
+  kills?: number;
+  skillsUsed?: number;
+  buffs?: BuffInstance[];
+  // Lightweight physics sync fields for deterministic prediction/reconciliation
+  juggleHitsTaken?: number;
+  jumpsUsed?: number;
+  dashTimer?: number;
+  dropThroughTimer?: number;
+  vineAngularVel?: number;
+  wallCooldown?: number;
+}
+
+export interface NetFighterMeta {
+  index: number;
+  playerName?: string;
+  skinId?: string | null;
+  modelSwapId?: string | null;
+  skillMaxCooldowns?: [number, number, number];
+  copyReadySkills?: string[];
+  adaptedSkillNames?: string[];
+  buffs?: BuffInstance[];
   roundsWon: number;
   damageDealt: number;
   maxCombo: number;
   critsLanded: number;
   kills: number;
   skillsUsed: number;
-  buffs?: BuffInstance[];
+}
+
+export interface NetBattleMetaPacket {
+  tick: number;
+  fighters: NetFighterMeta[];
 }
 
 export interface NetProjectileState {

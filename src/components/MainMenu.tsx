@@ -195,9 +195,6 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             >
               <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
               <span>Có gì mới?</span>
-              <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-mono-num text-[10px] font-extrabold">
-                U9
-              </span>
             </button>
           )}
           <div className="flex items-center gap-1.5 px-3 min-h-[44px] bg-fuchsia-950/60 border border-fuchsia-500/40 rounded-lg">

@@ -8,6 +8,7 @@ import {
   Film,
   Flame,
   Lock,
+  Search,
   ShieldAlert,
   Sparkles,
   Swords,
@@ -24,7 +25,7 @@ import { getNextRankTier, getRankByPoints, getTitleById, TITLES_CATALOG } from '
 import { ACHIEVEMENTS } from '../game/shopData';
 import { getSkinById, MAX_SHOWCASE_SKINS, sanitizeShowcaseSkins, SKIN_BALANCE } from '../game/skins';
 import { socialClient } from '../game/socialClient';
-import { ComboHighlightClip, PublicPlayerProfile, SaveData } from '../game/types';
+import { ComboHighlightClip, ProfileVisibility, PublicPlayerProfile, SaveData, SkinRarity } from '../game/types';
 import { CanvasCharacterPreview } from './CanvasCharacterPreview';
 import { ComboHighlightModal } from './ComboHighlightModal';
 import { RankBadgeCanvas } from './RankBadgeCanvas';
@@ -50,6 +51,9 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [editingShowcase, setEditingShowcase] = useState(false);
+  const [showcaseSort, setShowcaseSort] = useState<'rarity_desc' | 'rarity_asc' | 'name_asc' | 'char_asc'>('rarity_desc');
+  const [showcaseRarityFilter, setShowcaseRarityFilter] = useState<'all' | SkinRarity>('all');
+  const [showcaseSearch, setShowcaseSearch] = useState('');
   const [activeClip, setActiveClip] = useState<ComboHighlightClip | null>(null);
   const [loadingClipId, setLoadingClipId] = useState<string | null>(null);
 
@@ -83,6 +87,15 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
     };
   }, [target?.userId, target?.username]);
 
+  useEffect(() => {
+    if (!target || activeClip) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [target, activeClip, onClose]);
+
   if (!target) return null;
 
   const isAlreadyFriend =
@@ -90,14 +103,34 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
   const isOutgoing =
     Boolean(profile?.userId) && socialState.outgoing.some((o) => o.id === profile?.userId);
 
-  const handleToggleHidden = async () => {
+  const currentVisibility: ProfileVisibility =
+    profile?.profileVisibility === 'friends' || profile?.profileVisibility === 'private'
+      ? profile.profileVisibility
+      : profile?.profileHidden
+        ? 'private'
+        : 'public';
+
+  const handleSetVisibility = async (nextVis: ProfileVisibility) => {
     if (!profile || !isSelf) return;
-    const nextHidden = !profile.profileHidden;
-    const res = await socialClient.updateProfileSettings({ profileHidden: nextHidden });
+    const nextHidden = nextVis !== 'public';
+    const res = await socialClient.updateProfileSettings({
+      profileVisibility: nextVis,
+      profileHidden: nextHidden,
+    });
     if (res.ok && res.publicProfile) {
       setProfile(res.publicProfile);
-      onUpdateSaveData?.((prev) => ({ ...prev, profileHidden: nextHidden }));
-      setActionMsg(nextHidden ? 'Đã bật ẩn hồ sơ công khai.' : 'Đã mở hiển thị hồ sơ công khai.');
+      onUpdateSaveData?.((prev) => ({
+        ...prev,
+        profileVisibility: nextVis,
+        profileHidden: nextHidden,
+      }));
+      setActionMsg(
+        nextVis === 'public'
+          ? 'Hồ sơ hiện đang Công khai cho mọi người.'
+          : nextVis === 'friends'
+            ? 'Đã chuyển sang chế độ Riêng tư — Chỉ bạn bè được xem.'
+            : 'Đã chuyển sang chế độ Ẩn hoàn toàn với người khác.'
+      );
     } else {
       setActionMsg(res.error || 'Không thể cập nhật cài đặt.');
     }
@@ -206,15 +239,38 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
     return `${m}p ${s.toString().padStart(2, '0')}s`;
   };
 
+  const isOuterBorderFrame =
+    equippedFrame?.discordEffect === 'holly_garland' ||
+    equippedFrame?.discordEffect === 'silver_briar' ||
+    equippedFrame?.discordEffect === 'mythical_exclusive';
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-3 sm:p-5">
+    <div
+      className={`fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm ${
+        isOuterBorderFrame ? 'px-5 py-9 sm:px-9 sm:py-11' : 'p-3 sm:p-5'
+      }`}
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !activeClip) {
+          onClose();
+        }
+      }}
+    >
+      {/* Non-clipping outer wrapper so border frames wrap around the popup edges and sit above the popup */}
       <div
-        className={`relative flex flex-col w-full max-w-2xl max-h-[92dvh] overflow-hidden rounded-2xl border bg-[#0F131F] shadow-2xl ${
-          equippedFrame?.frameClass || 'border-white/15'
+        className={`relative flex flex-col w-full max-w-2xl ${
+          isOuterBorderFrame ? 'max-h-[82dvh]' : 'max-h-[92dvh]'
         }`}
+        onClick={(e) => e.stopPropagation()}
       >
-        {/* Overlay sits above header + body (pointer-events-none) so duck & jungle vine frame drape over the header cleanly */}
-        <ProfileFrameOverlay effect={equippedFrame?.discordEffect} zIndexClass="z-[25]" />
+        <div
+          className={`relative flex flex-col w-full min-h-0 flex-1 overflow-hidden rounded-2xl border bg-[#0F131F] shadow-2xl ${
+            equippedFrame?.frameClass || 'border-white/15'
+          }`}
+        >
+          {/* Interior overlays stay clipped inside the popup */}
+          {!isOuterBorderFrame && (
+            <ProfileFrameOverlay effect={equippedFrame?.discordEffect} zIndexClass="z-[25]" />
+          )}
 
         {/* Fixed top header (flush to top edge, zero gap!) */}
         <div className="relative z-10 shrink-0 border-b border-white/10 bg-[#0F131F]/95 px-4 sm:px-6 pt-3.5 pb-4 overflow-hidden">
@@ -353,20 +409,40 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                 {isSelf ? (
                   <>
                     <div className="text-xs text-slate-300">
-                      <span className="font-bold text-white">Chế độ công khai:</span>{' '}
-                      {profile.profileHidden ? 'Đang ẩn với người lạ' : 'Hiển thị cho mọi người'}
+                      <span className="font-bold text-white">Quyền riêng tư:</span>{' '}
+                      {currentVisibility === 'public'
+                        ? 'Công khai'
+                        : currentVisibility === 'friends'
+                          ? 'Chỉ bạn bè được xem'
+                          : 'Riêng tư (ẩn hoàn toàn)'}
                     </div>
-                    <button
-                      onClick={() => void handleToggleHidden()}
-                      className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold border transition active:scale-95 ${
-                        profile.profileHidden
-                          ? 'bg-amber-500/15 border-amber-400/40 text-amber-200'
-                          : 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
-                      }`}
-                    >
-                      {profile.profileHidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                      {profile.profileHidden ? 'Đang Ẩn Hồ Sơ' : 'Đang Công Khai'}
-                    </button>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(
+                        [
+                          { id: 'public', label: 'Công khai', icon: Eye, activeClass: 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200' },
+                          { id: 'friends', label: 'Chỉ bạn bè', icon: Users, activeClass: 'bg-sky-500/20 border-sky-400/50 text-sky-200' },
+                          { id: 'private', label: 'Riêng tư', icon: EyeOff, activeClass: 'bg-amber-500/20 border-amber-400/50 text-amber-200' },
+                        ] as const
+                      ).map((opt) => {
+                        const Icon = opt.icon;
+                        const active = currentVisibility === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => void handleSetVisibility(opt.id)}
+                            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold border transition active:scale-95 ${
+                              active
+                                ? opt.activeClass
+                                : 'bg-slate-800/70 border-slate-700 text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            <Icon className="w-3.5 h-3.5" />
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </>
                 ) : (
                   <>
@@ -402,14 +478,22 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                 )}
               </div>
 
-              {profile.profileHidden && !isSelf ? (
+              {(profile.profileHidden || profile.friendsOnlyBlocked) && !isSelf ? (
                 <div className="rounded-2xl border border-slate-700/70 bg-slate-900/70 p-8 text-center space-y-2">
-                  <Lock className="w-8 h-8 text-slate-500 mx-auto" />
+                  {profile.friendsOnlyBlocked ? (
+                    <Users className="w-8 h-8 text-sky-400 mx-auto" />
+                  ) : (
+                    <Lock className="w-8 h-8 text-slate-500 mx-auto" />
+                  )}
                   <p className="text-sm font-bold text-slate-200">
-                    Người chơi này đang ẩn chi tiết hồ sơ công khai
+                    {profile.friendsOnlyBlocked
+                      ? 'Hồ sơ này đang ở chế độ riêng tư — Chỉ bạn bè được xem'
+                      : 'Người chơi này đang ẩn chi tiết hồ sơ công khai'}
                   </p>
                   <p className="text-xs text-slate-400">
-                    Chỉ hiển thị Rank hiện tại và Danh hiệu đang đeo.
+                    {profile.friendsOnlyBlocked
+                      ? 'Hãy kết bạn để xem thông số, tủ skin và lịch sử đấu chi tiết.'
+                      : 'Chỉ hiển thị Rank hiện tại và Danh hiệu đang đeo.'}
                   </p>
                 </div>
               ) : (
@@ -561,60 +645,185 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                         </div>
                       )}
 
-                      {isSelf && editingShowcase && (
-                        <div className="pt-2 border-t border-white/10 space-y-2">
-                          <div className="text-[11px] text-slate-400">
-                            Chọn tối đa <b className="text-white">{MAX_SHOWCASE_SKINS}</b> skin để flex (bấm lại skin đã chọn hoặc nút <b className="text-rose-300">×</b> để bỏ chọn và thay skin khác):
-                          </div>
-                          {saveData.ownedSkins.length === 0 ? (
-                            <div className="text-xs text-slate-500 italic">
-                              Bạn chưa sở hữu skin nào. Hãy quay Gacha trong Cửa Hàng!
+                      {isSelf && editingShowcase && (() => {
+                        const rarityRank: Record<SkinRarity, number> = {
+                          mythical: 5,
+                          legendary: 4,
+                          epic: 3,
+                          rare: 2,
+                          common: 1,
+                        };
+                        const rarityOrder: SkinRarity[] = ['mythical', 'legendary', 'epic', 'rare', 'common'];
+                        const ownedSkinEntries = saveData.ownedSkins
+                          .map((sid) => {
+                            const skin = getSkinById(sid);
+                            if (!skin) return null;
+                            const ch = getCharacterById(skin.charId);
+                            return { sid, skin, ch };
+                          })
+                          .filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+                        const q = showcaseSearch.trim().toLowerCase();
+                        const filteredSkins = ownedSkinEntries
+                          .filter(({ skin, ch }) => {
+                            if (showcaseRarityFilter !== 'all' && skin.rarity !== showcaseRarityFilter) {
+                              return false;
+                            }
+                            if (q) {
+                              const matchName = skin.name.toLowerCase().includes(q);
+                              const matchChar = ch.name.toLowerCase().includes(q);
+                              if (!matchName && !matchChar) return false;
+                            }
+                            return true;
+                          })
+                          .sort((a, b) => {
+                            if (showcaseSort === 'rarity_desc') {
+                              const diff = rarityRank[b.skin.rarity] - rarityRank[a.skin.rarity];
+                              if (diff !== 0) return diff;
+                              const charDiff = a.ch.name.localeCompare(b.ch.name, 'vi');
+                              if (charDiff !== 0) return charDiff;
+                              return a.skin.name.localeCompare(b.skin.name, 'vi');
+                            }
+                            if (showcaseSort === 'rarity_asc') {
+                              const diff = rarityRank[a.skin.rarity] - rarityRank[b.skin.rarity];
+                              if (diff !== 0) return diff;
+                              const charDiff = a.ch.name.localeCompare(b.ch.name, 'vi');
+                              if (charDiff !== 0) return charDiff;
+                              return a.skin.name.localeCompare(b.skin.name, 'vi');
+                            }
+                            if (showcaseSort === 'char_asc') {
+                              const charDiff = a.ch.name.localeCompare(b.ch.name, 'vi');
+                              if (charDiff !== 0) return charDiff;
+                              return rarityRank[b.skin.rarity] - rarityRank[a.skin.rarity];
+                            }
+                            return a.skin.name.localeCompare(b.skin.name, 'vi');
+                          });
+
+                        return (
+                          <div className="pt-2.5 border-t border-white/10 space-y-2.5">
+                            <div className="text-[11px] text-slate-400">
+                              Chọn tối đa <b className="text-white">{MAX_SHOWCASE_SKINS}</b> skin để flex (bấm lại skin đã chọn hoặc nút <b className="text-rose-300">×</b> để bỏ chọn và thay skin khác):
                             </div>
-                          ) : (
-                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-56 overflow-y-auto pr-1">
-                              {saveData.ownedSkins.map((sid) => {
-                                const skin = getSkinById(sid);
-                                if (!skin) return null;
-                                const rMeta = SKIN_BALANCE.RARITY_META[skin.rarity];
-                                const selected = displayedShowcaseIds.includes(sid);
-                                const blocked = !selected && displayedShowcaseIds.length >= MAX_SHOWCASE_SKINS;
-                                return (
+                            {ownedSkinEntries.length === 0 ? (
+                              <div className="text-xs text-slate-500 italic">
+                                Bạn chưa sở hữu skin nào. Hãy quay Gacha trong Cửa Hàng!
+                              </div>
+                            ) : (
+                              <>
+                                <div className="flex flex-col sm:flex-row gap-2">
+                                  <div className="relative flex-1">
+                                    <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                    <input
+                                      type="text"
+                                      value={showcaseSearch}
+                                      onChange={(e) => setShowcaseSearch(e.target.value)}
+                                      placeholder="Tìm theo tên skin hoặc nhân vật..."
+                                      className="w-full h-8 pl-8 pr-2.5 rounded-lg bg-[#0B0D14] border border-white/10 focus:border-rose-400/60 text-xs text-white placeholder:text-slate-500 outline-none"
+                                    />
+                                  </div>
+                                  <select
+                                    value={showcaseSort}
+                                    onChange={(e) =>
+                                      setShowcaseSort(
+                                        e.target.value as 'rarity_desc' | 'rarity_asc' | 'name_asc' | 'char_asc'
+                                      )
+                                    }
+                                    className="h-8 px-2.5 rounded-lg bg-[#0B0D14] border border-white/10 focus:border-rose-400/60 text-xs text-slate-200 outline-none shrink-0"
+                                  >
+                                    <option value="rarity_desc">Hiếm nhất → Phổ biến</option>
+                                    <option value="rarity_asc">Phổ biến → Hiếm nhất</option>
+                                    <option value="char_asc">Theo nhân vật (A–Z)</option>
+                                    <option value="name_asc">Theo tên skin (A–Z)</option>
+                                  </select>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-1.5">
                                   <button
-                                    key={sid}
                                     type="button"
-                                    disabled={blocked}
-                                    onClick={() => void handleToggleShowcaseSkin(sid)}
-                                    className={`text-left rounded-lg border p-2 transition flex items-center gap-2 ${
-                                      selected
-                                        ? 'border-rose-400 bg-rose-500/15 hover:bg-rose-500/25'
-                                        : blocked
-                                          ? 'border-white/5 bg-black/25 opacity-40 cursor-not-allowed'
-                                          : 'border-white/10 bg-white/[0.03] hover:bg-white/[0.08]'
+                                    onClick={() => setShowcaseRarityFilter('all')}
+                                    className={`px-2 py-0.5 rounded-md text-[10.5px] font-bold border transition ${
+                                      showcaseRarityFilter === 'all'
+                                        ? 'bg-white/15 border-white/40 text-white'
+                                        : 'bg-black/25 border-white/10 text-slate-400 hover:text-slate-200'
                                     }`}
                                   >
-                                    <div className="min-w-0 flex-1">
-                                      <div
-                                        className="text-[11px] font-bold truncate"
-                                        style={{ color: rMeta.color }}
-                                      >
-                                        {skin.name}
-                                      </div>
-                                      <div className="text-[10px] text-slate-400 truncate">
-                                        {selected ? 'Đang flex · Nhấn bỏ chọn' : rMeta.label}
-                                      </div>
-                                    </div>
-                                    {selected && (
-                                      <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-rose-500/30 text-rose-200 shrink-0">
-                                        <X className="w-3 h-3" />
-                                      </span>
-                                    )}
+                                    Tất cả ({ownedSkinEntries.length})
                                   </button>
-                                );
-                              })}
-                            </div>
-                          )}
-                        </div>
-                      )}
+                                  {rarityOrder.map((r) => {
+                                    const count = ownedSkinEntries.filter((e) => e.skin.rarity === r).length;
+                                    if (count === 0) return null;
+                                    const meta = SKIN_BALANCE.RARITY_META[r];
+                                    const active = showcaseRarityFilter === r;
+                                    return (
+                                      <button
+                                        key={r}
+                                        type="button"
+                                        onClick={() => setShowcaseRarityFilter(r)}
+                                        className="px-2 py-0.5 rounded-md text-[10.5px] font-bold border transition"
+                                        style={{
+                                          color: active ? '#fff' : meta.color,
+                                          borderColor: active ? meta.color : `${meta.color}44`,
+                                          backgroundColor: active ? `${meta.color}38` : `${meta.color}12`,
+                                        }}
+                                      >
+                                        {meta.label} ({count})
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+
+                                {filteredSkins.length === 0 ? (
+                                  <div className="text-xs text-slate-500 italic py-2">
+                                    Không tìm thấy skin nào phù hợp với bộ lọc hiện tại.
+                                  </div>
+                                ) : (
+                                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-56 overflow-y-auto pr-1">
+                                    {filteredSkins.map(({ sid, skin, ch }) => {
+                                      const rMeta = SKIN_BALANCE.RARITY_META[skin.rarity];
+                                      const selected = displayedShowcaseIds.includes(sid);
+                                      const blocked = !selected && displayedShowcaseIds.length >= MAX_SHOWCASE_SKINS;
+                                      return (
+                                        <button
+                                          key={sid}
+                                          type="button"
+                                          disabled={blocked}
+                                          onClick={() => void handleToggleShowcaseSkin(sid)}
+                                          className={`text-left rounded-lg border p-2 transition flex items-center gap-2 ${
+                                            selected
+                                              ? 'border-rose-400 bg-rose-500/15 hover:bg-rose-500/25'
+                                              : blocked
+                                                ? 'border-white/5 bg-black/25 opacity-40 cursor-not-allowed'
+                                                : 'border-white/10 bg-white/[0.03] hover:bg-white/[0.08]'
+                                          }`}
+                                        >
+                                          <div className="min-w-0 flex-1">
+                                            <div
+                                              className="text-[11px] font-bold truncate"
+                                              style={{ color: rMeta.color }}
+                                            >
+                                              {skin.name}
+                                            </div>
+                                            <div className="text-[10px] text-slate-400 truncate">
+                                              {selected
+                                                ? 'Đang flex · Nhấn bỏ chọn'
+                                                : `${rMeta.label} · ${ch.name}`}
+                                            </div>
+                                          </div>
+                                          {selected && (
+                                            <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-rose-500/30 text-rose-200 shrink-0">
+                                              <X className="w-3 h-3" />
+                                            </span>
+                                          )}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
                   )}
 
@@ -786,6 +995,12 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
             </>
           )}
         </div>
+        </div>
+
+        {/* Outer-border frames wrap around the popup edges and float above the entire profile popup */}
+        {isOuterBorderFrame && (
+          <ProfileFrameOverlay effect={equippedFrame?.discordEffect} zIndexClass="z-[40]" />
+        )}
       </div>
 
       {activeClip && (

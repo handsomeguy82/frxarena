@@ -37,10 +37,8 @@ function collectRewards(
     if (!def) continue;
     existingUnlocked.add(id);
     newlyUnlocked.push(id);
-    if (!def.exclusiveReward) {
-      coinsReward += Math.max(0, def.reward || 0);
-      ticketsReward += Math.max(0, Math.min(8, def.ticketReward || 0));
-    }
+    coinsReward += Math.max(0, def.reward || 0);
+    ticketsReward += Math.max(0, Math.min(8, def.ticketReward || 0));
     if (def.titleRewardId && !titleRewards.includes(def.titleRewardId)) {
       titleRewards.push(def.titleRewardId);
     }
@@ -70,15 +68,15 @@ export function evaluateCollectionAchievements(
 
   const qualified: string[] = [];
   if (ownedLegendCount >= 1) qualified.push('ach_gacha_first_legend');
-  if (ownedLegendCount >= 5) qualified.push('ach_gacha_legend_5');
+  if (ownedLegendCount >= 3) qualified.push('ach_gacha_legend_5');
   if (ownedMythicalCount >= 1) qualified.push('ach_gacha_first_mythical');
-  if (ownedMythicalCount >= 5) qualified.push('ach_gacha_mythical_5');
-  if (MYTHICAL_SKIN_IDS.length > 0 && ownedMythicalCount >= MYTHICAL_SKIN_IDS.length) {
+  if (ownedMythicalCount >= 2) qualified.push('ach_gacha_mythical_5');
+  if (ownedMythicalCount >= 3) {
     qualified.push('ach_all_mythical_skins');
   }
-  if (ownedShopCosmeticsCount >= 5) qualified.push('ach_cosmetic_5');
-  if (ownedShopCosmeticsCount >= 15) qualified.push('ach_cosmetic_15');
-  if (SHOP_COSMETIC_IDS.length > 0 && ownedShopCosmeticsCount >= Math.min(30, SHOP_COSMETIC_IDS.length)) {
+  if (ownedShopCosmeticsCount >= 3) qualified.push('ach_cosmetic_5');
+  if (ownedShopCosmeticsCount >= 8) qualified.push('ach_cosmetic_15');
+  if (ownedShopCosmeticsCount >= Math.min(15, Math.max(1, SHOP_COSMETIC_IDS.length))) {
     qualified.push('ach_all_30_cosmetics');
   }
 
@@ -100,12 +98,12 @@ export function evaluateOnlineAchievements(
 
   const qualified: string[] = [];
   if (onlineMatches >= 1) qualified.push('ach_online_first_match');
-  if (onlineMatches >= 10) qualified.push('ach_online_matches_10');
+  if (onlineMatches >= 5) qualified.push('ach_online_matches_10');
   if (onlineWins >= 1) qualified.push('ach_online_win_1');
-  if (onlineWins >= 5) qualified.push('ach_online_win_5');
-  if (onlineWins >= 15) qualified.push('ach_online_win_15');
-  if (onlineWins >= 30) qualified.push('ach_online_win_30');
-  if (onlineBestStreak >= 3) qualified.push('ach_online_streak_3');
+  if (onlineWins >= 3) qualified.push('ach_online_win_5');
+  if (onlineWins >= 8) qualified.push('ach_online_win_15');
+  if (onlineWins >= 15) qualified.push('ach_online_win_30');
+  if (onlineBestStreak >= 2) qualified.push('ach_online_streak_3');
 
   return collectRewards(qualified, unlockedSet);
 }

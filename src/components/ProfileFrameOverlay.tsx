@@ -284,6 +284,387 @@ export const ProfileFrameOverlay: React.FC<ProfileFrameOverlayProps> = ({
         </div>
       );
 
+    case 'holly_garland':
+      if (!compact) {
+        return (
+          <div className={`pointer-events-none absolute -inset-x-2 -top-6 -bottom-4 overflow-visible ${zIndexClass}`}>
+            {/* Outer pine garland border hugging the exact popup edges */}
+            <div className="absolute inset-x-2 top-6 bottom-4 rounded-2xl border-[3px] border-emerald-700/85 shadow-[0_0_24px_rgba(22,163,74,0.34),0_0_0_2px_rgba(5,46,22,0.85)]" />
+
+            {/* Top stretching pine & red-ribbon rail */}
+            <svg viewBox="0 0 400 32" preserveAspectRatio="none" className="absolute top-[10px] inset-x-8 h-8 w-[calc(100%-4rem)] drop-shadow-[0_4px_10px_rgba(0,0,0,0.6)]" fill="none">
+              <defs>
+                <linearGradient id="hgPine" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#4d7c0f" />
+                  <stop offset="50%" stopColor="#166534" />
+                  <stop offset="100%" stopColor="#052e16" />
+                </linearGradient>
+                <linearGradient id="hgBow" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stopColor="#f87171" />
+                  <stop offset="45%" stopColor="#dc2626" />
+                  <stop offset="100%" stopColor="#7f1d1d" />
+                </linearGradient>
+                <linearGradient id="hgGold" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stopColor="#fef3c7" />
+                  <stop offset="50%" stopColor="#f59e0b" />
+                  <stop offset="100%" stopColor="#92400e" />
+                </linearGradient>
+              </defs>
+              <path d="M0 16 Q100 8 200 16 T400 16" stroke="url(#hgPine)" strokeWidth="18" strokeLinecap="round" />
+              <path d="M0 16 Q100 10 200 16 T400 16" stroke="#65a30d" strokeWidth="6" strokeDasharray="10 8" opacity="0.72" />
+              <path d="M0 18 Q50 4 100 18 T200 18 T300 18 T400 18" stroke="url(#hgBow)" strokeWidth="4" strokeLinecap="round" />
+            </svg>
+
+            {/* Bottom stretching pine rail */}
+            <svg viewBox="0 0 400 28" preserveAspectRatio="none" className="absolute bottom-[4px] inset-x-8 h-7 w-[calc(100%-4rem)] drop-shadow-[0_4px_10px_rgba(0,0,0,0.6)]" fill="none">
+              <path d="M0 14 Q100 22 200 14 T400 14" stroke="url(#hgPine)" strokeWidth="16" strokeLinecap="round" />
+              <path d="M0 14 Q100 20 200 14 T400 14" stroke="#65a30d" strokeWidth="5" strokeDasharray="10 8" opacity="0.7" />
+              <path d="M0 14 Q65 24 130 14 T265 14 T400 14" stroke="url(#hgBow)" strokeWidth="3.2" strokeLinecap="round" opacity="0.88" />
+            </svg>
+
+            {/* Top-left corner pine drape, holly berries & golden bell */}
+            <svg viewBox="0 0 76 76" className="absolute top-[6px] left-0 w-[68px] h-[68px] drop-shadow-[0_6px_12px_rgba(0,0,0,0.65)]" fill="none">
+              <path d="M12 72 C6 36, 14 14, 72 14 L72 28 C28 28, 22 36, 24 72 Z" fill="url(#hgPine)" stroke="#052e16" strokeWidth="1.1" />
+              <circle cx="28" cy="24" r="4" fill="#ef4444" stroke="#7f1d1d" strokeWidth="0.8" />
+              <circle cx="37" cy="29" r="3.4" fill="#ef4444" stroke="#7f1d1d" strokeWidth="0.8" />
+              <circle cx="22" cy="36" r="3.2" fill="#ef4444" stroke="#7f1d1d" strokeWidth="0.8" />
+              <g transform="translate(18 30) rotate(24)">
+                <path d="M-10 12 C-9 0, -5 -8, 0 -8 C5 -8, 9 0, 10 12 Z" fill="url(#hgGold)" stroke="#78350f" strokeWidth="1.1" />
+                <ellipse cx="0" cy="12" rx="10.5" ry="3" fill="#d97706" />
+                <circle cx="0" cy="14.5" r="2.8" fill="#fef3c7" />
+              </g>
+            </svg>
+
+            {/* Top-right corner pine drape, holly berries & golden bell */}
+            <svg viewBox="0 0 76 76" className="absolute top-[6px] right-0 w-[68px] h-[68px] drop-shadow-[0_6px_12px_rgba(0,0,0,0.65)]" fill="none">
+              <path d="M64 72 C70 36, 62 14, 4 14 L4 28 C48 28, 54 36, 52 72 Z" fill="url(#hgPine)" stroke="#052e16" strokeWidth="1.1" />
+              <circle cx="48" cy="24" r="4" fill="#ef4444" stroke="#7f1d1d" strokeWidth="0.8" />
+              <circle cx="39" cy="29" r="3.4" fill="#ef4444" stroke="#7f1d1d" strokeWidth="0.8" />
+              <circle cx="54" cy="36" r="3.2" fill="#ef4444" stroke="#7f1d1d" strokeWidth="0.8" />
+              <g transform="translate(58 30) rotate(-24)">
+                <path d="M-10 12 C-9 0, -5 -8, 0 -8 C5 -8, 9 0, 10 12 Z" fill="url(#hgGold)" stroke="#78350f" strokeWidth="1.1" />
+                <ellipse cx="0" cy="12" rx="10.5" ry="3" fill="#d97706" />
+                <circle cx="0" cy="14.5" r="2.8" fill="#fef3c7" />
+              </g>
+            </svg>
+
+            {/* Bottom-left & bottom-right pine corner accents */}
+            <svg viewBox="0 0 64 64" className="absolute bottom-[2px] left-0 w-[56px] h-[56px] drop-shadow-[0_4px_10px_rgba(0,0,0,0.65)]" fill="none">
+              <path d="M12 4 C8 34, 16 50, 60 50 L60 36 C28 36, 22 28, 24 4 Z" fill="url(#hgPine)" stroke="#052e16" strokeWidth="1.1" />
+              <circle cx="24" cy="40" r="3.5" fill="#ef4444" stroke="#7f1d1d" strokeWidth="0.7" />
+              <circle cx="33" cy="44" r="3" fill="#ef4444" stroke="#7f1d1d" strokeWidth="0.7" />
+            </svg>
+            <svg viewBox="0 0 64 64" className="absolute bottom-[2px] right-0 w-[56px] h-[56px] drop-shadow-[0_4px_10px_rgba(0,0,0,0.65)]" fill="none">
+              <path d="M52 4 C56 34, 48 50, 4 50 L4 36 C36 36, 42 28, 40 4 Z" fill="url(#hgPine)" stroke="#052e16" strokeWidth="1.1" />
+              <circle cx="40" cy="40" r="3.5" fill="#ef4444" stroke="#7f1d1d" strokeWidth="0.7" />
+              <circle cx="31" cy="44" r="3" fill="#ef4444" stroke="#7f1d1d" strokeWidth="0.7" />
+            </svg>
+
+            {/* Center oversized red satin bow perched directly ABOVE the popup top edge */}
+            <svg viewBox="0 0 160 88" className="absolute -top-2 left-1/2 -translate-x-1/2 w-[142px] sm:w-[164px] h-[78px] sm:h-[90px] drop-shadow-[0_8px_14px_rgba(0,0,0,0.7)]" fill="none">
+              <path d="M74 34 C56 54, 42 66, 30 78 L48 78 C57 66, 67 52, 76 38 Z" fill="url(#hgBow)" stroke="#7f1d1d" strokeWidth="1" />
+              <path d="M86 34 C104 54, 118 66, 130 78 L112 78 C103 66, 93 52, 84 38 Z" fill="url(#hgBow)" stroke="#7f1d1d" strokeWidth="1" />
+              <path d="M75 28 C52 0, 18 6, 22 30 C25 48, 52 45, 74 34 Z" fill="url(#hgBow)" stroke="#7f1d1d" strokeWidth="1.3" />
+              <path d="M85 28 C108 0, 142 6, 138 30 C135 48, 108 45, 86 34 Z" fill="url(#hgBow)" stroke="#7f1d1d" strokeWidth="1.3" />
+              <path d="M36 20 Q52 14 68 26" stroke="#fecaca" strokeWidth="2.1" strokeLinecap="round" opacity="0.75" />
+              <path d="M124 20 Q108 14 92 26" stroke="#fecaca" strokeWidth="2.1" strokeLinecap="round" opacity="0.75" />
+              <ellipse cx="80" cy="31" rx="11.5" ry="10" fill="#dc2626" stroke="#7f1d1d" strokeWidth="1.3" />
+            </svg>
+
+            {/* Warm fairy gold sparkles orbiting outside border */}
+            {[
+              ['14%', '2%'], ['32%', '1%'], ['68%', '1%'], ['86%', '2%'],
+              ['22%', '98%'], ['50%', '99%'], ['78%', '98%'],
+            ].map(([left, top], i) => (
+              <span
+                key={i}
+                className="floral-twinkle absolute text-amber-200 leading-none"
+                style={{ left, top, fontSize: i % 2 === 0 ? '11px' : '9px', animationDelay: `${i * 0.34}s`, textShadow: '0 0 8px #fde047' }}
+              >
+                ✦
+              </span>
+            ))}
+          </div>
+        );
+      }
+
+      return (
+        <div className={`pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit] ${zIndexClass}`}>
+          <div className="absolute inset-x-0 top-0 h-12 bg-gradient-to-b from-emerald-950/50 via-emerald-950/15 to-transparent" />
+          <div className="absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-emerald-950/50 via-emerald-950/15 to-transparent" />
+
+          {/* Top pine garland, red satin bow center & golden corner bells */}
+          <svg
+            viewBox="0 0 420 76"
+            preserveAspectRatio="xMidYMin slice"
+            className="absolute top-0 inset-x-0 w-full h-10"
+            fill="none"
+          >
+            <defs>
+              <linearGradient id="hgPineCompact" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#3f6212" />
+                <stop offset="50%" stopColor="#166534" />
+                <stop offset="100%" stopColor="#052e16" />
+              </linearGradient>
+              <linearGradient id="hgBowCompact" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#f87171" />
+                <stop offset="45%" stopColor="#dc2626" />
+                <stop offset="100%" stopColor="#7f1d1d" />
+              </linearGradient>
+              <linearGradient id="hgGoldCompact" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#fef3c7" />
+                <stop offset="50%" stopColor="#f59e0b" />
+                <stop offset="100%" stopColor="#92400e" />
+              </linearGradient>
+            </defs>
+
+            <path
+              d="M0 44 C10 18, 22 10, 56 12 C120 15, 298 15, 364 12 C398 10, 410 18, 420 44 L420 0 L0 0 Z"
+              fill="url(#hgPineCompact)"
+              opacity="0.96"
+            />
+            <path
+              d="M4 38 C16 20, 46 18, 92 22 C156 26, 264 26, 328 22 C374 18, 404 20, 416 38"
+              stroke="#4d7c0f"
+              strokeWidth="4"
+              strokeDasharray="6 4"
+              strokeLinecap="round"
+              opacity="0.72"
+            />
+            <path
+              d="M28 16 Q98 30 162 12 Q210 20 258 12 Q322 30 392 16"
+              stroke="url(#hgBowCompact)"
+              strokeWidth="4"
+              strokeLinecap="round"
+              opacity="0.9"
+            />
+            {[
+              [42, 16], [52, 20], [84, 15], [124, 19], [148, 12],
+              [274, 13], [296, 19], [336, 14], [368, 20], [382, 16],
+            ].map(([bx, by], i) => (
+              <circle key={i} cx={bx} cy={by} r={i % 2 === 0 ? 3.2 : 2.6} fill="#ef4444" stroke="#7f1d1d" strokeWidth="0.6" />
+            ))}
+            {[
+              { x: 18, y: 24, r: 22 },
+              { x: 402, y: 24, r: -22 },
+            ].map((bl, i) => (
+              <g key={i} transform={`translate(${bl.x} ${bl.y}) rotate(${bl.r})`}>
+                <path d="M-8 10 C-7 0, -4 -6, 0 -6 C4 -6, 7 0, 8 10 Z" fill="url(#hgGoldCompact)" stroke="#78350f" strokeWidth="0.9" />
+                <ellipse cx="0" cy="10" rx="8.5" ry="2.5" fill="#d97706" />
+                <circle cx="0" cy="12" r="2.2" fill="#fef3c7" />
+              </g>
+            ))}
+            <g transform="translate(210 18)">
+              <path d="M-6 4 C-18 16, -24 22, -30 28 L-18 28 C-14 22, -8 14, -2 6 Z" fill="url(#hgBowCompact)" />
+              <path d="M6 4 C18 16, 24 22, 30 28 L18 28 C14 22, 8 14, 2 6 Z" fill="url(#hgBowCompact)" />
+              <path d="M-4 0 C-18 -18, -38 -14, -36 2 C-34 14, -18 12, -4 4 Z" fill="url(#hgBowCompact)" stroke="#7f1d1d" strokeWidth="1" />
+              <path d="M4 0 C18 -18, 38 -14, 36 2 C34 14, 18 12, 4 4 Z" fill="url(#hgBowCompact)" stroke="#7f1d1d" strokeWidth="1" />
+              <ellipse cx="0" cy="1" rx="7.5" ry="6.5" fill="#dc2626" stroke="#7f1d1d" strokeWidth="1" />
+            </g>
+          </svg>
+
+          <svg
+            viewBox="0 0 420 50"
+            preserveAspectRatio="xMidYMax slice"
+            className="absolute bottom-0 inset-x-0 w-full h-6"
+            fill="none"
+          >
+            <path
+              d="M0 16 C12 34, 24 38, 62 36 C126 32, 294 32, 358 36 C396 38, 408 34, 420 16 L420 50 L0 50 Z"
+              fill="url(#hgPineCompact)"
+              opacity="0.96"
+            />
+            {[
+              [56, 38], [94, 42], [148, 39], [210, 41], [272, 39], [326, 42], [364, 38],
+            ].map(([bx, by], i) => (
+              <circle key={i} cx={bx} cy={by} r={2.8} fill="#ef4444" stroke="#7f1d1d" strokeWidth="0.6" />
+            ))}
+          </svg>
+        </div>
+      );
+
+    case 'silver_briar': {
+      const renderWhiteRose = (cx: number, cy: number, r: number, key: string) => (
+        <g key={key} transform={`translate(${cx} ${cy})`}>
+          <circle r={r * 1.4} fill="#E0E7FF" fillOpacity="0.28" />
+          {/* Outer ivory petals */}
+          {[0, 60, 120, 180, 240, 300].map((deg) => (
+            <ellipse
+              key={deg}
+              cx={Math.cos((deg * Math.PI) / 180) * r * 0.48}
+              cy={Math.sin((deg * Math.PI) / 180) * r * 0.48}
+              rx={r * 0.56}
+              ry={r * 0.42}
+              transform={`rotate(${deg})`}
+              fill="#F8FAFC"
+              stroke="#C7D2FE"
+              strokeWidth="0.8"
+            />
+          ))}
+          {/* Inner cupped petals */}
+          {[30, 120, 210, 300].map((deg) => (
+            <ellipse
+              key={`in-${deg}`}
+              cx={Math.cos((deg * Math.PI) / 180) * r * 0.24}
+              cy={Math.sin((deg * Math.PI) / 180) * r * 0.24}
+              rx={r * 0.34}
+              ry={r * 0.26}
+              transform={`rotate(${deg})`}
+              fill="#FFFFFF"
+              stroke="#CBD5E1"
+              strokeWidth="0.6"
+            />
+          ))}
+          <circle r={r * 0.18} fill="#E2E8F0" />
+          <circle r={r * 0.08} fill="#FEF9C3" />
+        </g>
+      );
+      if (!compact) {
+        return (
+          <div className={`pointer-events-none absolute -inset-x-2 -top-6 -bottom-5 overflow-visible ${zIndexClass}`}>
+            {/* Outer silver-lavender filigree border hugging popup edges */}
+            <div className="absolute inset-x-2 top-6 bottom-5 rounded-2xl border-[2.5px] border-indigo-200/85 shadow-[0_0_26px_rgba(199,210,254,0.42),0_0_0_1px_rgba(255,255,255,0.65)]" />
+
+            {/* Top stretching silver briar rail */}
+            <svg viewBox="0 0 400 32" preserveAspectRatio="none" className="absolute top-[10px] inset-x-10 h-8 w-[calc(100%-5rem)] drop-shadow-[0_4px_10px_rgba(15,23,42,0.7)]" fill="none">
+              <path d="M0 16 C60 6, 140 24, 200 14 C260 4, 340 24, 400 16" stroke="#F8FAFC" strokeWidth="3.2" strokeLinecap="round" />
+              <path d="M0 22 C80 12, 140 26, 200 20 C260 14, 320 26, 400 22" stroke="#C7D2FE" strokeWidth="2.1" strokeLinecap="round" />
+            </svg>
+
+            {/* Bottom stretching silver briar rail */}
+            <svg viewBox="0 0 400 28" preserveAspectRatio="none" className="absolute bottom-[4px] inset-x-10 h-7 w-[calc(100%-5rem)] drop-shadow-[0_4px_10px_rgba(15,23,42,0.7)]" fill="none">
+              <path d="M0 12 C60 22, 140 4, 200 14 C260 24, 340 4, 400 12" stroke="#F8FAFC" strokeWidth="3" strokeLinecap="round" />
+              <path d="M0 18 C80 24, 140 12, 200 18 C260 24, 320 12, 400 18" stroke="#C7D2FE" strokeWidth="2" strokeLinecap="round" />
+            </svg>
+
+            {/* Top-left ornate silver curl & white rose bouquet */}
+            <svg viewBox="0 0 112 112" className="absolute top-0 left-0 w-[96px] h-[96px] sm:w-[112px] sm:h-[112px] drop-shadow-[0_6px_16px_rgba(15,23,42,0.75)]" fill="none">
+              <path d="M12 104 C8 46, 24 22, 108 22" stroke="#F8FAFC" strokeWidth="3.4" strokeLinecap="round" />
+              <path d="M22 92 C20 48, 34 32, 104 32" stroke="#C7D2FE" strokeWidth="2" strokeLinecap="round" />
+              <path d="M18 68 C2 82, 6 98, 22 104" stroke="#E0E7FF" strokeWidth="2" strokeLinecap="round" />
+              <path d="M52 24 C66 44, 88 44, 100 22" stroke="#E0E7FF" strokeWidth="1.9" strokeLinecap="round" />
+              <path d="M0 0 C8 -8, 20 -6, 26 0 C20 6, 8 8, 0 0 Z" fill="#F1F5F9" stroke="#A5B4FC" strokeWidth="0.9" transform="translate(18 46) rotate(-42) scale(1.05)" />
+              <path d="M0 0 C8 -8, 20 -6, 26 0 C20 6, 8 8, 0 0 Z" fill="#F1F5F9" stroke="#A5B4FC" strokeWidth="0.9" transform="translate(64 18) rotate(22) scale(1.0)" />
+              {renderWhiteRose(42, 30, 19.5, 'sb_tl1')}
+              {renderWhiteRose(84, 24, 11, 'sb_tl2')}
+            </svg>
+
+            {/* Top-right ornate silver curl & white rose bouquet */}
+            <svg viewBox="0 0 112 112" className="absolute top-0 right-0 w-[96px] h-[96px] sm:w-[112px] sm:h-[112px] drop-shadow-[0_6px_16px_rgba(15,23,42,0.75)]" fill="none">
+              <path d="M100 104 C104 46, 88 22, 4 22" stroke="#F8FAFC" strokeWidth="3.4" strokeLinecap="round" />
+              <path d="M90 92 C92 48, 78 32, 8 32" stroke="#C7D2FE" strokeWidth="2" strokeLinecap="round" />
+              <path d="M94 68 C110 82, 106 98, 90 104" stroke="#E0E7FF" strokeWidth="2" strokeLinecap="round" />
+              <path d="M60 24 C46 44, 24 44, 12 22" stroke="#E0E7FF" strokeWidth="1.9" strokeLinecap="round" />
+              <path d="M0 0 C8 -8, 20 -6, 26 0 C20 6, 8 8, 0 0 Z" fill="#F1F5F9" stroke="#A5B4FC" strokeWidth="0.9" transform="translate(94 46) rotate(222) scale(1.05)" />
+              <path d="M0 0 C8 -8, 20 -6, 26 0 C20 6, 8 8, 0 0 Z" fill="#F1F5F9" stroke="#A5B4FC" strokeWidth="0.9" transform="translate(48 18) rotate(158) scale(1.0)" />
+              {renderWhiteRose(70, 30, 18.5, 'sb_tr1')}
+              {renderWhiteRose(28, 24, 10.5, 'sb_tr2')}
+            </svg>
+
+            {/* Top center white rose crest */}
+            <svg viewBox="0 0 120 64" className="absolute -top-1 left-1/2 -translate-x-1/2 w-[112px] h-[60px] drop-shadow-[0_6px_14px_rgba(15,23,42,0.75)]" fill="none">
+              <path d="M10 34 C32 10, 88 10, 110 34" stroke="#F8FAFC" strokeWidth="2.8" strokeLinecap="round" />
+              <path d="M26 30 C44 46, 76 46, 94 30" stroke="#C7D2FE" strokeWidth="1.9" strokeLinecap="round" />
+              {renderWhiteRose(60, 26, 15.5, 'sb_tc')}
+              {renderWhiteRose(32, 32, 8.5, 'sb_tcl')}
+              {renderWhiteRose(88, 32, 8.5, 'sb_tcr')}
+            </svg>
+
+            {/* Bottom-left & bottom-right silver briar corner cradles */}
+            <svg viewBox="0 0 88 76" className="absolute bottom-0 left-0 w-[76px] h-[66px] drop-shadow-[0_6px_14px_rgba(15,23,42,0.75)]" fill="none">
+              <path d="M12 4 C10 42, 26 58, 84 58" stroke="#F8FAFC" strokeWidth="3.2" strokeLinecap="round" />
+              <path d="M22 14 C24 42, 38 50, 84 50" stroke="#C7D2FE" strokeWidth="2" strokeLinecap="round" />
+              {renderWhiteRose(34, 52, 11, 'sb_bl')}
+            </svg>
+            <svg viewBox="0 0 88 76" className="absolute bottom-0 right-0 w-[76px] h-[66px] drop-shadow-[0_6px_14px_rgba(15,23,42,0.75)]" fill="none">
+              <path d="M76 4 C78 42, 62 58, 4 58" stroke="#F8FAFC" strokeWidth="3.2" strokeLinecap="round" />
+              <path d="M66 14 C64 42, 50 50, 4 50" stroke="#C7D2FE" strokeWidth="2" strokeLinecap="round" />
+              {renderWhiteRose(54, 52, 11, 'sb_br')}
+            </svg>
+
+            {/* Bottom center sculpted white rose */}
+            <svg viewBox="0 0 112 60" className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-[108px] h-[58px] drop-shadow-[0_6px_14px_rgba(15,23,42,0.75)]" fill="none">
+              <path d="M14 28 C34 48, 78 48, 98 28" stroke="#E0E7FF" strokeWidth="2.2" strokeLinecap="round" />
+              {renderWhiteRose(56, 36, 17, 'sb_bc')}
+              {renderWhiteRose(28, 38, 8.5, 'sb_bcl')}
+              {renderWhiteRose(84, 38, 8.5, 'sb_bcr')}
+            </svg>
+
+            {/* Shimmering starlight motes orbiting outer frame */}
+            {[
+              ['18%', '2%'], ['36%', '0%'], ['64%', '0%'], ['82%', '2%'],
+              ['24%', '98%'], ['76%', '98%'],
+            ].map(([left, top], i) => (
+              <span
+                key={i}
+                className="floral-twinkle absolute text-indigo-100 leading-none"
+                style={{ left, top, fontSize: '11px', animationDelay: `${i * 0.4}s`, textShadow: '0 0 10px #E0E7FF' }}
+              >
+                ✦
+              </span>
+            ))}
+          </div>
+        );
+      }
+
+      return (
+        <div className={`pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit] ${zIndexClass}`}>
+          <div className="absolute inset-x-0 top-0 h-14 bg-gradient-to-b from-indigo-200/20 via-indigo-300/8 to-transparent" />
+          <div className="absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-indigo-200/20 via-indigo-300/8 to-transparent" />
+          <svg
+            viewBox="0 0 420 82"
+            preserveAspectRatio="xMidYMin slice"
+            className="absolute top-0 inset-x-0 w-full h-10"
+            fill="none"
+          >
+            <path d="M4 70 Q12 10 82 10 L338 10 Q408 10 416 70 L416 0 L4 0 Z" fill="#6366F1" fillOpacity="0.14" />
+            <path d="M6 74 C4 26, 20 8, 74 8 C144 8, 174 14, 210 10 C246 14, 276 8, 346 8 C400 8, 416 26, 414 74" stroke="#F8FAFC" strokeWidth="2.8" strokeLinecap="round" />
+            <path d="M16 64 C16 28, 32 18, 76 18 C132 18, 176 22, 210 18 C244 22, 288 18, 344 18 C388 18, 404 28, 404 64" stroke="#C7D2FE" strokeWidth="1.8" strokeLinecap="round" />
+            {renderWhiteRose(64, 20, 15.5, 'tr1')}
+            {renderWhiteRose(178, 22, 10.5, 'tr3')}
+            {renderWhiteRose(348, 18, 14.0, 'tr5')}
+          </svg>
+          <svg
+            viewBox="0 0 420 64"
+            preserveAspectRatio="xMidYMax slice"
+            className="absolute bottom-0 inset-x-0 w-full h-8"
+            fill="none"
+          >
+            <path d="M6 12 C6 42, 22 56, 74 56 L346 56 C398 56, 414 42, 414 12" stroke="#F8FAFC" strokeWidth="2.8" strokeLinecap="round" />
+            {renderWhiteRose(210, 44, 13.5, 'br1')}
+          </svg>
+        </div>
+      );
+    }
+
+    case 'starlight_lace':
+      return (
+        <div className={`pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit] ${zIndexClass}`}>
+          <div className="absolute inset-0 bg-gradient-to-b from-purple-200/12 via-transparent to-indigo-200/12" />
+          <svg
+            viewBox="0 0 420 54"
+            preserveAspectRatio="xMidYMin slice"
+            className={`absolute top-0 inset-x-0 w-full ${compact ? 'h-6' : 'h-12'}`}
+            fill="none"
+          >
+            <path
+              d="M0 10 Q35 28 70 10 Q105 28 140 10 Q175 28 210 10 Q245 28 280 10 Q315 28 350 10 Q385 28 420 10"
+              stroke="#E9D5FF"
+              strokeWidth="1.6"
+              opacity="0.82"
+            />
+            {[70, 140, 210, 280, 350].map((cx, i) => (
+              <g key={i} className="floral-twinkle" style={{ animationDelay: `${i * 0.35}s` }}>
+                <line x1={cx} y1="10" x2={cx} y2={i % 2 === 0 ? 28 : 22} stroke="#E0E7FF" strokeWidth="0.9" opacity="0.7" />
+                <circle cx={cx} cy={i % 2 === 0 ? 29 : 23} r={i % 2 === 0 ? 2.4 : 1.7} fill="#FFFFFF" />
+              </g>
+            ))}
+          </svg>
+          <div className="absolute bottom-1.5 left-2 w-5 h-5 border-b-2 border-l-2 rounded-bl-lg border-indigo-200/80" />
+          <div className="absolute bottom-1.5 right-2 w-5 h-5 border-b-2 border-r-2 rounded-br-lg border-indigo-200/80" />
+        </div>
+      );
+
     case 'mythical_exclusive': {
       const renderBlossom = (cx: number, cy: number, r: number, key: string) => (
         <g key={key}>
@@ -311,6 +692,115 @@ export const ProfileFrameOverlay: React.FC<ProfileFrameOverlayProps> = ({
           <circle cx={cx} cy={cy} r={r * 0.22} fill="#FEF9C3" />
         </g>
       );
+      if (!compact) {
+        return (
+          <div className={`pointer-events-none absolute -inset-x-2 -top-6 -bottom-5 overflow-visible ${zIndexClass}`}>
+            {/* Outer emerald botanical vine border hugging popup edges */}
+            <div className="absolute inset-x-2 top-6 bottom-5 rounded-2xl border-[2.5px] border-emerald-400/75 shadow-[0_0_24px_rgba(74,222,128,0.32),0_0_0_1px_rgba(46,93,70,0.9)]" />
+
+            {/* Top stretching vine rail */}
+            <svg viewBox="0 0 400 28" preserveAspectRatio="none" className="absolute top-[12px] inset-x-10 h-7 w-[calc(100%-5rem)] drop-shadow-[0_4px_10px_rgba(0,0,0,0.6)]" fill="none">
+              <path d="M0 14 C60 22, 130 4, 200 14 C270 24, 340 6, 400 14" stroke="#5A9A78" strokeWidth="3.6" strokeLinecap="round" />
+              <path d="M0 18 C75 6, 145 24, 210 14 C275 4, 340 22, 400 14" stroke="#74B894" strokeWidth="2.1" strokeLinecap="round" opacity="0.88" />
+            </svg>
+
+            {/* Bottom stretching vine rail */}
+            <svg viewBox="0 0 400 28" preserveAspectRatio="none" className="absolute bottom-[5px] inset-x-10 h-7 w-[calc(100%-5rem)] drop-shadow-[0_4px_10px_rgba(0,0,0,0.6)]" fill="none">
+              <path d="M0 14 C60 6, 130 22, 200 14 C270 4, 340 22, 400 14" stroke="#5A9A78" strokeWidth="3.5" strokeLinecap="round" />
+              <path d="M0 18 C70 24, 140 8, 210 16 C280 24, 340 8, 400 14" stroke="#74B894" strokeWidth="2" strokeLinecap="round" opacity="0.85" />
+            </svg>
+
+            {/* Side trailing vines down middle-left and middle-right edges */}
+            <svg viewBox="0 0 28 220" className="absolute -left-0.5 top-1/2 -translate-y-1/2 w-7 h-44 drop-shadow-[0_4px_8px_rgba(0,0,0,0.6)]" fill="none">
+              <path d="M14 0 C2 48, 24 96, 12 148 C6 176, 18 198, 14 220" stroke="#5A9A78" strokeWidth="3" strokeLinecap="round" />
+              <path d="M0 0 C8 -8, 18 -6, 22 0 C18 6, 8 8, 0 0 Z" fill="#5B9E7B" stroke="#2E5D46" strokeWidth="0.9" transform="translate(8 68) rotate(32) scale(0.95)" />
+              <path d="M0 0 C8 -8, 18 -6, 22 0 C18 6, 8 8, 0 0 Z" fill="#74B894" stroke="#2E5D46" strokeWidth="0.9" transform="translate(12 132) rotate(-28) scale(0.9)" />
+            </svg>
+            <svg viewBox="0 0 28 220" className="absolute -right-0.5 top-1/2 -translate-y-1/2 w-7 h-44 drop-shadow-[0_4px_8px_rgba(0,0,0,0.6)]" fill="none">
+              <path d="M14 0 C26 48, 4 96, 16 148 C22 176, 10 198, 14 220" stroke="#5A9A78" strokeWidth="3" strokeLinecap="round" />
+              <path d="M0 0 C8 -8, 18 -6, 22 0 C18 6, 8 8, 0 0 Z" fill="#5B9E7B" stroke="#2E5D46" strokeWidth="0.9" transform="translate(20 68) rotate(148) scale(0.95)" />
+              <path d="M0 0 C8 -8, 18 -6, 22 0 C18 6, 8 8, 0 0 Z" fill="#74B894" stroke="#2E5D46" strokeWidth="0.9" transform="translate(16 132) rotate(-152) scale(0.9)" />
+            </svg>
+
+            {/* Top-left botanical vine & white blossoms */}
+            <svg viewBox="0 0 112 112" className="absolute top-0 left-0 w-[96px] h-[96px] sm:w-[112px] sm:h-[112px] drop-shadow-[0_6px_14px_rgba(0,0,0,0.7)]" fill="none">
+              <path d="M12 104 C6 48, 20 22, 108 22" stroke="#5A9A78" strokeWidth="3.6" strokeLinecap="round" />
+              <path d="M18 32 C2 58, 22 76, 14 102" stroke="#68AD87" strokeWidth="2.4" strokeLinecap="round" />
+              {[
+                { x: 18, y: 26, r: -30, s: 1.2, c: '#5B9E7B' },
+                { x: 64, y: 20, r: 22, s: 1.2, c: '#488264' },
+                { x: 16, y: 68, r: -108, s: 1.1, c: '#74B894' },
+              ].map((lf, i) => (
+                <path key={i} d="M0 0 C8 -10, 22 -8, 28 0 C22 8, 8 10, 0 0 Z" fill={lf.c} stroke="#2E5D46" strokeWidth="1" transform={`translate(${lf.x} ${lf.y}) rotate(${lf.r}) scale(${lf.s})`} />
+              ))}
+              {renderBlossom(40, 26, 15.5, 'mv_tl1')}
+              {renderBlossom(84, 24, 10.5, 'mv_tl2')}
+            </svg>
+
+            {/* Top-right botanical vine & white blossoms */}
+            <svg viewBox="0 0 112 112" className="absolute top-0 right-0 w-[96px] h-[96px] sm:w-[112px] sm:h-[112px] drop-shadow-[0_6px_14px_rgba(0,0,0,0.7)]" fill="none">
+              <path d="M100 104 C106 48, 92 22, 4 22" stroke="#5A9A78" strokeWidth="3.6" strokeLinecap="round" />
+              <path d="M94 32 C110 58, 90 76, 98 102" stroke="#68AD87" strokeWidth="2.4" strokeLinecap="round" />
+              {[
+                { x: 94, y: 26, r: 210, s: 1.2, c: '#5B9E7B' },
+                { x: 48, y: 20, r: 158, s: 1.2, c: '#488264' },
+                { x: 96, y: 68, r: 108, s: 1.1, c: '#74B894' },
+              ].map((lf, i) => (
+                <path key={i} d="M0 0 C8 -10, 22 -8, 28 0 C22 8, 8 10, 0 0 Z" fill={lf.c} stroke="#2E5D46" strokeWidth="1" transform={`translate(${lf.x} ${lf.y}) rotate(${lf.r}) scale(${lf.s})`} />
+              ))}
+              {renderBlossom(72, 26, 15.5, 'mv_tr1')}
+              {renderBlossom(28, 24, 10.5, 'mv_tr2')}
+            </svg>
+
+            {/* Top center blossom crest */}
+            <svg viewBox="0 0 128 60" className="absolute -top-1 left-1/2 -translate-x-1/2 w-[120px] h-[58px] drop-shadow-[0_6px_14px_rgba(0,0,0,0.7)]" fill="none">
+              <path d="M14 26 C38 14, 90 14, 114 26" stroke="#5A9A78" strokeWidth="3.2" strokeLinecap="round" />
+              <path d="M0 0 C8 -10, 22 -8, 28 0 C22 8, 8 10, 0 0 Z" fill="#5B9E7B" stroke="#2E5D46" strokeWidth="1" transform="translate(34 22) rotate(-22) scale(1.1)" />
+              <path d="M0 0 C8 -10, 22 -8, 28 0 C22 8, 8 10, 0 0 Z" fill="#74B894" stroke="#2E5D46" strokeWidth="1" transform="translate(94 22) rotate(202) scale(1.1)" />
+              {renderBlossom(64, 24, 15.5, 'mv_tc')}
+              {renderBlossom(34, 28, 9, 'mv_tcl')}
+              {renderBlossom(94, 28, 9, 'mv_tcr')}
+            </svg>
+
+            {/* Bottom-left & bottom-right vine corners */}
+            <svg viewBox="0 0 88 76" className="absolute bottom-0 left-0 w-[76px] h-[66px] drop-shadow-[0_6px_14px_rgba(0,0,0,0.7)]" fill="none">
+              <path d="M12 4 C8 40, 24 58, 84 58" stroke="#5A9A78" strokeWidth="3.4" strokeLinecap="round" />
+              <path d="M0 0 C8 -10, 22 -8, 28 0 C22 8, 8 10, 0 0 Z" fill="#488264" stroke="#2E5D46" strokeWidth="1" transform="translate(22 48) rotate(-145) scale(1.1)" />
+              {renderBlossom(36, 52, 11.5, 'mv_bl')}
+            </svg>
+            <svg viewBox="0 0 88 76" className="absolute bottom-0 right-0 w-[76px] h-[66px] drop-shadow-[0_6px_14px_rgba(0,0,0,0.7)]" fill="none">
+              <path d="M76 4 C80 40, 64 58, 4 58" stroke="#5A9A78" strokeWidth="3.4" strokeLinecap="round" />
+              <path d="M0 0 C8 -10, 22 -8, 28 0 C22 8, 8 10, 0 0 Z" fill="#488264" stroke="#2E5D46" strokeWidth="1" transform="translate(66 48) rotate(-35) scale(1.1)" />
+              {renderBlossom(52, 52, 11.5, 'mv_br')}
+            </svg>
+
+            {/* Bottom center glowing blossom cluster */}
+            <svg viewBox="0 0 124 60" className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-[116px] h-[56px] drop-shadow-[0_6px_14px_rgba(0,0,0,0.7)]" fill="none">
+              <path d="M14 34 C38 46, 86 46, 110 34" stroke="#5A9A78" strokeWidth="3.2" strokeLinecap="round" />
+              <path d="M0 0 C8 -10, 22 -8, 28 0 C22 8, 8 10, 0 0 Z" fill="#74B894" stroke="#2E5D46" strokeWidth="1" transform="translate(32 42) rotate(-165) scale(1.1)" />
+              <path d="M0 0 C8 -10, 22 -8, 28 0 C22 8, 8 10, 0 0 Z" fill="#5B9E7B" stroke="#2E5D46" strokeWidth="1" transform="translate(92 42) rotate(-15) scale(1.1)" />
+              {renderBlossom(62, 36, 16, 'mv_bc')}
+              {renderBlossom(32, 38, 9, 'mv_bcl')}
+              {renderBlossom(92, 38, 9, 'mv_bcr')}
+            </svg>
+
+            {/* Twinkling fairy-light sparkles floating outside border */}
+            {[
+              ['18%', '2%'], ['40%', '0%'], ['62%', '0%'], ['82%', '2%'],
+              ['24%', '98%'], ['50%', '100%'], ['76%', '98%'],
+            ].map(([left, top], i) => (
+              <span
+                key={i}
+                className="floral-twinkle absolute text-yellow-50 leading-none"
+                style={{ left, top, fontSize: '12px', animationDelay: `${i * 0.38}s`, textShadow: '0 0 10px #FEF9C3' }}
+              >
+                ✦
+              </span>
+            ))}
+          </div>
+        );
+      }
+
       return (
         <div className={`pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit] ${zIndexClass}`}>
           {/* Subtle forest mist along top & bottom borders */}
@@ -321,7 +811,7 @@ export const ProfileFrameOverlay: React.FC<ProfileFrameOverlayProps> = ({
           <svg
             viewBox="0 0 420 74"
             preserveAspectRatio="xMidYMin slice"
-            className={`absolute top-0 inset-x-0 w-full ${compact ? 'h-9' : 'h-20'}`}
+            className="absolute top-0 inset-x-0 w-full h-9"
             fill="none"
           >
             {/* Main vine stem & curling corner tendrils */}

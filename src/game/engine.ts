@@ -20,6 +20,13 @@ import {
 } from './systems/effects';
 import { extractInputFlags } from './systems/input';
 import { RollbackNetcode } from './systems/netcode';
+import {
+  computeAirWindForceX,
+  computeFighterGravity,
+  computeFighterMoveSpeed,
+  computeSlipFactor,
+  SharedPhysicsEnv,
+} from './systems/physics';
 import { ACHIEVEMENTS, getAccessoryBonusScale, getAccessoryById, getCharacterLevelScale } from './shopData';
 import { ComboHighlightRecorder } from './comboHighlight';
 import {
@@ -53,6 +60,7 @@ import {
   MapDef,
   MatchConfig,
   MatchResult,
+  NetBattleMetaPacket,
   NetBattleSnapshot,
   NetCombatEvent,
   NetFighterState,
@@ -152,12 +160,20 @@ export class GameEngine {
   private hostSnapshotAccum = 0;
   private lastGuestReplayPerf = 0;
   private lastSnapshotRecvPerf = 0;
-  private snapshotIntervalEma = 0.033;
+  private snapshotIntervalEma = 1 / 45;
   private onHostSnapshot?: (snap: NetBattleSnapshot) => void;
+  private onLocalInputTick?: (
+    seq: number,
+    actions: RemoteInputFlags,
+    doubleTapDashDir: -1 | 0 | 1,
+    isHeartbeat: boolean
+  ) => void;
+  private prevExportedActions: RemoteInputFlags | null = null;
+  private lastInputEmitPerf = 0;
   // Snapshot buffer for smooth remote-fighter interpolation (guest side)
   private snapBuf: {
     t: number;
-    fs: { x: number; y: number; vx: number; vy: number; grounded: boolean }[];
+    fs: { x: number; y: number; vx: number; vy: number; grounded: boolean; juggleHitsTaken: number }[];
   }[] = [];
   private clockOff: number | null = null;
   private guestFighterTargets: {
@@ -831,6 +847,7 @@ export class GameEngine {
     const isBossPlayer = this.isBossFight && team === 0 && !isBossChar;
     const isVsBotEnemy =
       this.config.mode === 'vs_bot' && !this.isDemo && team === 1 && !isBossChar;
+    let weightMult = 1;
 
     if (isBossPlayer) {
       // Chiến Thần Kháng Boss: empower players fairly against multi-phase Boss HP & debuffs
@@ -843,31 +860,85 @@ export class GameEngine {
       rageMult *= 1.3;
       resist *= 0.82;
       lifestealPct += 0.05;
+
+      // Co-op Raid Boss: +10% full 7 stats per friend in party!
+      if (this.isRaidCoop) {
+        const friendCount = Math.max(0, Math.min(3, Math.floor(Number(this.config.raidFriendCount) || 0)));
+        if (friendCount > 0) {
+          const fBonus = friendCount * 0.10;
+          hpMult *= 1 + fBonus;
+          dmgMult *= 1 + fBonus;
+          defMult *= 1 + fBonus;
+          spdMult *= 1 + fBonus;
+          critAdd += def.stats.critRate * fBonus;
+          jumpMult *= 1 + fBonus;
+          weightMult *= 1 + fBonus;
+        }
+      }
     } else if (isVsBotEnemy) {
       const diff = this.config.botDifficulty;
       if (diff === 'easy') {
-        dmgMult *= 0.68;
-        cdr *= 1.45;
-        dashCdr *= 1.45;
-        rageMult *= 0.7;
+        hpMult *= 0.75;
+        dmgMult *= 0.75;
+        spdMult *= 0.75;
+        jumpMult *= 0.75;
+        cdr *= 1.25;
+        dashCdr *= 1.25;
+        rageMult *= 0.75;
       } else if (diff === 'normal') {
-        dmgMult *= 0.85;
-        cdr *= 1.18;
-        dashCdr *= 1.2;
-        rageMult *= 0.88;
+        hpMult *= 1.10;
+        dmgMult *= 1.10;
+        spdMult *= 1.10;
+        jumpMult *= 1.10;
+        cdr *= 0.90;
+        dashCdr *= 0.90;
+        rageMult *= 1.0;
       } else if (diff === 'hard') {
-        dmgMult *= 0.96;
-        cdr *= 1.05;
-        dashCdr *= 1.05;
-      } else {
-        dmgMult *= 1.04;
-        cdr *= 0.95;
-        dashCdr *= 0.95;
+        hpMult *= 1.15;
+        dmgMult *= 1.15;
+        spdMult *= 1.15;
+        jumpMult *= 1.15;
+        cdr *= 0.85;
+        dashCdr *= 0.85;
         rageMult *= 1.05;
+      } else {
+        hpMult *= 1.20;
+        dmgMult *= 1.20;
+        spdMult *= 1.20;
+        jumpMult *= 1.20;
+        cdr *= 0.80;
+        dashCdr *= 0.80;
+        rageMult *= 1.10;
+      }
+
+      if (this.config.botRageActive) {
+        // Trận 21 chống cày: Bot nổi giận x2 máu / damage, giảm nửa thời gian hồi chiêu!
+        hpMult *= 2.0;
+        dmgMult *= 2.0;
+        cdr *= 0.5;
+        dashCdr *= 0.5;
       }
     }
 
-    const clampedCdr = Math.max(isBossPlayer ? 0.38 : 0.5, Math.min(1.55, cdr));
+    const teamFighter = this.config.teamFighters?.[index];
+    const nowBoostMs = Date.now();
+    const hasDamageBoost =
+      !this.isDemo && !this.isSkillPreview && !isBossChar &&
+      (teamFighter
+        ? Boolean(teamFighter.damageBoostActive)
+        : index === 0 && team === 0 && Number(this.saveData.activeBoosts?.damageUntil || 0) > nowBoostMs);
+    const hasRegenBoost =
+      !this.isDemo && !this.isSkillPreview && !isBossChar &&
+      (teamFighter
+        ? Boolean(teamFighter.regenBoostActive)
+        : index === 0 && team === 0 && Number(this.saveData.activeBoosts?.regenUntil || 0) > nowBoostMs);
+    if (hasDamageBoost) {
+      dmgMult *= 1.25;
+    }
+    const regenBoostMult = hasRegenBoost ? 1.25 : 1;
+
+    const minCdrFloor = isVsBotEnemy && this.config.botRageActive ? 0.25 : isBossPlayer ? 0.38 : 0.45;
+    const clampedCdr = Math.max(minCdrFloor, Math.min(1.55, cdr));
     const maxHp = this.config.mode === 'practice' && index === 1 ? 4000 : Math.round(def.stats.hp * hpMult);
     const bossP1 = RAID_BOSS_PHASE_SKILLS[1];
     const maxCds: [number, number, number] = isBossChar && bossP1.length >= 3
@@ -878,7 +949,7 @@ export class GameEngine {
           Number((def.skills[2].cooldown * clampedCdr).toFixed(2)),
         ];
     if (isBossChar) rageMult = 0;
-    const clampedStartRage = this.config.rageEnabled && !isBossChar ? Math.min(85, Math.round(startingRage)) : 0;
+    const clampedStartRage = this.config.rageEnabled && !isBossChar ? Math.min(40, Math.round(startingRage)) : 0;
 
     return {
       index,
@@ -905,15 +976,16 @@ export class GameEngine {
       baseSpeed: def.stats.speed * spdMult,
       critRate: Math.min(0.75, def.stats.critRate + critAdd),
       jumpForce: def.stats.jumpForce * jumpMult,
-      weight: def.stats.weight,
+      weight: def.stats.weight * weightMult,
       cdrFactor: clampedCdr,
-      dashCdrFactor: Math.max(isBossPlayer ? 0.35 : 0.45, Math.min(1.55, dashCdr)),
+      dashCdrFactor: Math.max(minCdrFloor, Math.min(1.55, dashCdr)),
       rageGainFactor: rageMult,
       statusResistFactor: Math.max(0.3, resist),
       lifestealPct: Math.min(0.45, lifestealPct),
       thornReflectPct: Math.min(0.45, thornReflectPct),
       critDamageBonus: Math.min(1.5, critDamageBonus),
       hpRegenPerSec,
+      regenBoostMult,
       antiHealPct: Math.min(0.85, antiHealPct),
       armorPiercePct: Math.min(0.75, armorPiercePct),
       executeDmgPct: Math.min(0.45, executeDmgPct),
@@ -1157,8 +1229,8 @@ export class GameEngine {
             this.update(dt);
             if (this.isOnlineHost && this.onHostSnapshot && !this.isMatchOver) {
               this.hostSnapshotAccum += dt;
-              if (this.pendingNetEvents.length > 0 || this.hostSnapshotAccum >= 0.031) {
-                this.hostSnapshotAccum = Math.max(0, this.hostSnapshotAccum - 1 / 30);
+              if (this.pendingNetEvents.length > 0 || this.hostSnapshotAccum >= 0.021) {
+                this.hostSnapshotAccum = Math.max(0, this.hostSnapshotAccum - 1 / 45);
                 this.onHostSnapshot(this.exportNetSnapshot());
               }
             }
@@ -1838,10 +1910,40 @@ export class GameEngine {
   }
 
   public setLocalInputSeq(seq: number, rttMs?: number | null): void {
-    this.lastLocalInputSeq = seq;
+    if (seq > this.lastLocalInputSeq) {
+      this.lastLocalInputSeq = seq;
+    }
     if (typeof rttMs === 'number' && Number.isFinite(rttMs)) {
       this.localRttMs = Math.max(0, Math.round(rttMs));
     }
+  }
+
+  public setLocalRttMs(rttMs: number | null | undefined): void {
+    if (typeof rttMs === 'number' && Number.isFinite(rttMs)) {
+      this.localRttMs = Math.max(0, Math.round(rttMs));
+    }
+  }
+
+  public setOnLocalInputTick(
+    cb?: (
+      seq: number,
+      actions: RemoteInputFlags,
+      doubleTapDashDir: -1 | 0 | 1,
+      isHeartbeat: boolean
+    ) => void
+  ): void {
+    this.onLocalInputTick = cb;
+  }
+
+  private buildPhysicsEnv(): SharedPhysicsEnv {
+    return {
+      map: this.map,
+      weather: this.weather,
+      weatherEffectsEnabled: this.config.weatherEffectsEnabled,
+      globalTime: this.globalTime,
+      platformBrokenTimers: this.platformBrokenTimers,
+      vineStates: this.vineStates,
+    };
   }
 
   /** Plays a finisher effect on the arena (available to both winner & loser online). */
@@ -1879,8 +1981,8 @@ export class GameEngine {
         this.update(dt);
         if (this.isOnlineHost && this.onHostSnapshot && !this.isMatchOver) {
           this.hostSnapshotAccum += dt;
-          if (this.pendingNetEvents.length > 0 || this.hostSnapshotAccum >= 0.031) {
-            this.hostSnapshotAccum = Math.max(0, this.hostSnapshotAccum - 1 / 30);
+          if (this.pendingNetEvents.length > 0 || this.hostSnapshotAccum >= 0.021) {
+            this.hostSnapshotAccum = Math.max(0, this.hostSnapshotAccum - 1 / 45);
             this.onHostSnapshot(this.exportNetSnapshot());
           }
         }
@@ -2142,6 +2244,12 @@ export class GameEngine {
         kills: f.kills,
         skillsUsed: f.skillsUsed,
         buffs: f.buffs,
+        juggleHitsTaken: f.juggleHitsTaken,
+        jumpsUsed: f.jumpsUsed,
+        dashTimer: r2(f.dashTimer),
+        dropThroughTimer: r2(f.dropThroughTimer),
+        vineAngularVel: r2(f.vineAngularVel ?? 0),
+        wallCooldown: r2(f.wallCooldown),
       };
     });
   }
@@ -2333,6 +2441,12 @@ export class GameEngine {
       out.adaptedSkillNames = nf.adaptedSkillNames;
     }
     if (nf.buffs && nf.buffs.length > 0) out.buffs = nf.buffs;
+    if (nf.juggleHitsTaken) out.juggleHitsTaken = nf.juggleHitsTaken;
+    if (nf.jumpsUsed) out.jumpsUsed = nf.jumpsUsed;
+    if (nf.dashTimer) out.dashTimer = nf.dashTimer;
+    if (nf.dropThroughTimer) out.dropThroughTimer = nf.dropThroughTimer;
+    if (nf.vineAngularVel) out.vineAngularVel = nf.vineAngularVel;
+    if (nf.wallCooldown) out.wallCooldown = nf.wallCooldown;
     return out;
   }
 
@@ -2412,9 +2526,10 @@ export class GameEngine {
     this.rageCutin = snapshot.rageCutin ? { ...snapshot.rageCutin } : null;
 
     const nowPerf = performance.now();
+    this.netcode.recordSnapshotArrival(snapshot.tick, nowPerf);
     if (this.lastSnapshotRecvPerf > 0) {
       const deltaSec = (nowPerf - this.lastSnapshotRecvPerf) / 1000;
-      if (deltaSec >= 0.01 && deltaSec <= 0.15) {
+      if (deltaSec >= 0.008 && deltaSec <= 0.15) {
         this.snapshotIntervalEma = this.snapshotIntervalEma * 0.8 + deltaSec * 0.2;
       }
     }
@@ -2431,12 +2546,20 @@ export class GameEngine {
       else this.clockOff += (off - this.clockOff) * 0.02;
       this.snapBuf.push({
         t: snapshot.globalTime,
-        fs: snapshot.fighters.map((n) => ({ x: n.x, y: n.y, vx: n.vx, vy: n.vy, grounded: n.grounded })),
+        fs: snapshot.fighters.map((n) => ({
+          x: n.x,
+          y: n.y,
+          vx: n.vx,
+          vy: n.vy,
+          grounded: n.grounded,
+          juggleHitsTaken: n.juggleHitsTaken ?? 0,
+        })),
       });
-      if (this.snapBuf.length > 12) this.snapBuf.shift();
+      if (this.snapBuf.length > 16) this.snapBuf.shift();
     }
     let urgentHudEmit = roundChanged || snapshot.isMatchOver;
     const count = Math.min(snapshot.fighters.length, this.fighters.length);
+    const physicsEnv = this.buildPhysicsEnv();
     for (let i = 0; i < count; i++) {
       const nf = snapshot.fighters[i];
       const f = this.fighters[i];
@@ -2449,23 +2572,28 @@ export class GameEngine {
       if (nf.comboCount === 0 && prevCombo > 0) {
         this.comboRecorder.markComboEnded(nf.index, snapshot.globalTime);
       }
-      if (nf.damageDealt > prevDmg && (nf.comboCount > prevCombo || nf.damageDealt - prevDmg >= 20)) {
+      const incomingDmgDealt = nf.damageDealt ?? prevDmg;
+      if (
+        incomingDmgDealt > prevDmg &&
+        (nf.comboCount > prevCombo || incomingDmgDealt - prevDmg >= 20)
+      ) {
         const koScored = snapshot.fighters.some((other) => other.team !== nf.team && other.hp <= 0);
         this.comboRecorder.onHit(
           snapshot.globalTime,
           nf.index,
           nf.id,
-          nf.playerName || f.def.name,
+          nf.playerName || f.playerName || f.def.name,
           opp.playerName || opp.def.name,
           nf.team,
           Math.max(1, nf.comboCount),
-          nf.damageDealt - prevDmg,
+          incomingDmgDealt - prevDmg,
           koScored,
           nf.isRageActive
         );
       }
       const dist = Math.hypot(nf.x - f.x, nf.y - f.y);
       let localKeepsOwnVx = false;
+      let keepPredictedActionAnim = false;
       this.guestFighterTargets[i] = {
         x: nf.x,
         y: nf.y,
@@ -2475,7 +2603,24 @@ export class GameEngine {
         grounded: nf.grounded,
       };
       const localIdx = this.config.localPlayerIndex ?? -1;
+      const ackSeqForFighter = snapshot.ackSeqs?.[i];
       if (i === localIdx && this.config.mode !== 'online_spectator') {
+        const serverStunOrFrozen =
+          nf.hp <= 0 ||
+          (nf.stunTimer ?? 0) > 0 ||
+          (nf.freezeTimer ?? 0) > 0 ||
+          (nf.timeStopTimer ?? 0) > 0;
+        const actionRec = this.netcode.reconcilePredictedAction(
+          ackSeqForFighter,
+          nf.animState,
+          Boolean(nf.isBlocking),
+          nf.dashCooldown,
+          nf.skillCooldowns,
+          nf.actionLockTimer,
+          serverStunOrFrozen
+        );
+        keepPredictedActionAnim = actionRec.keepLocalAnim;
+
         const reconciled = this.netcode.reconcileLocalFighter(
           i,
           f.x,
@@ -2485,12 +2630,12 @@ export class GameEngine {
           nf.vx,
           nf.vy,
           nf.grounded,
-          snapshot.ackSeqs?.[i],
+          nf.facing,
+          nf.jumpsUsed ?? f.jumpsUsed,
+          ackSeqForFighter,
           f,
-          this.map.groundY,
-          this.map.worldWidth,
-          1,
-          this.localRttMs
+          physicsEnv,
+          this.hitStopTimer > 0
         );
         const predictingLocal =
           this.roundIntroTimer <= 0 &&
@@ -2499,15 +2644,15 @@ export class GameEngine {
           nf.hp > 0 &&
           !((nf.stunTimer ?? 0) > 0 || (nf.freezeTimer ?? 0) > 0 || (nf.timeStopTimer ?? 0) > 0 || (nf.rootTimer ?? 0) > 0);
         localKeepsOwnVx = predictingLocal;
-        const cex = reconciled.x - f.x;
-        const cey = reconciled.y - f.y;
-        if (!predictingLocal || Math.hypot(cex, cey) > 90) {
+        if (!predictingLocal || reconciled.hardSnapped) {
           f.x = reconciled.x;
           f.y = reconciled.y;
+          f.vx = reconciled.vx;
+          f.vy = reconciled.vy;
+          f.grounded = reconciled.grounded;
         } else {
-          // Soft correction: avoid visible snapping every snapshot
-          f.x += cex * 0.2;
-          f.y += cey * 0.2;
+          f.x = reconciled.x;
+          f.y = reconciled.y;
         }
       } else if (dist > 150) {
         f.x = nf.x;
@@ -2524,10 +2669,22 @@ export class GameEngine {
       f.reviveProgress = nf.reviveProgress ?? 0;
       f.bossPhase = nf.bossPhase ?? (f.def.id === RAID_BOSS_ID ? 1 : f.bossPhase);
       f.isEnraged = Boolean(nf.isEnraged);
-      if (!localKeepsOwnVx) f.vx = nf.vx;
-      f.vy = nf.vy;
-      f.facing = nf.facing;
-      f.grounded = nf.grounded;
+      if (!localKeepsOwnVx) {
+        f.vx = nf.vx;
+        f.vy = nf.vy;
+        f.grounded = nf.grounded;
+      }
+      if (!keepPredictedActionAnim) {
+        f.facing = nf.facing;
+        f.animState = nf.animState;
+        f.animTime = nf.animTime;
+        f.actionLockTimer = nf.actionLockTimer;
+        f.squashX = nf.squashX;
+        f.squashY = nf.squashY;
+        f.isBlocking = Boolean(nf.isBlocking);
+        f.dashCooldown = nf.dashCooldown;
+        f.dashTimer = nf.dashTimer ?? 0;
+      }
       f.hp = nf.hp;
       f.maxHp = nf.maxHp;
       f.delayedHp = nf.delayedHp;
@@ -2536,12 +2693,7 @@ export class GameEngine {
       f.rageRemaining = nf.rageRemaining;
       f.width = f.def.id === 'goku' && f.isRageActive ? 140 : 50;
       f.height = f.def.id === 'goku' && f.isRageActive ? 255 : 88;
-      f.animState = nf.animState;
-      f.animTime = nf.animTime;
-      f.actionLockTimer = nf.actionLockTimer;
       f.hitFlashTimer = nf.hitFlashTimer;
-      f.squashX = nf.squashX;
-      f.squashY = nf.squashY;
       f.attackStep = nf.attackStep;
       f.activeHitbox = {
         ...f.activeHitbox,
@@ -2554,11 +2706,11 @@ export class GameEngine {
         isHeavy: nf.activeHitbox?.isHeavy ?? false,
       };
       f.skillCooldowns = [...nf.skillCooldowns] as [number, number, number];
-      f.skillMaxCooldowns = [...nf.skillMaxCooldowns] as [number, number, number];
-      f.dashCooldown = nf.dashCooldown;
+      if (nf.skillMaxCooldowns) {
+        f.skillMaxCooldowns = [...nf.skillMaxCooldowns] as [number, number, number];
+      }
       f.comboCount = nf.comboCount;
       f.comboMultiplier = nf.comboMultiplier;
-      f.isBlocking = Boolean(nf.isBlocking);
       f.invulnTimer = nf.invulnTimer ?? 0;
       f.stunTimer = nf.stunTimer ?? 0;
       f.rootTimer = nf.rootTimer ?? 0;
@@ -2579,8 +2731,10 @@ export class GameEngine {
       f.megumiShadowTimer = nf.megumiShadowTimer || 0;
       f.attachedVineId = nf.attachedVineId ?? null;
       f.vineAngle = nf.vineAngle || 0;
+      if (nf.vineAngularVel !== undefined) f.vineAngularVel = nf.vineAngularVel;
       f.wallClingSide = nf.wallClingSide ?? 0;
       f.wallStamina = nf.wallStamina ?? 1;
+      if (nf.wallCooldown !== undefined) f.wallCooldown = nf.wallCooldown;
       f.lmsTimer = nf.lmsTimer ?? 0;
       f.chiliTimer = nf.chiliTimer ?? 0;
       f.rollingTimer = nf.rollingTimer ?? 0;
@@ -2604,6 +2758,9 @@ export class GameEngine {
       f.kashimoOrbTargetX = nf.kashimoOrbTargetX || 0;
       f.kashimoOrbTargetY = nf.kashimoOrbTargetY || 0;
       f.kashimoStormTimer = nf.kashimoStormTimer || 0;
+      if (nf.juggleHitsTaken !== undefined) f.juggleHitsTaken = nf.juggleHitsTaken;
+      if (nf.jumpsUsed !== undefined && !localKeepsOwnVx) f.jumpsUsed = nf.jumpsUsed;
+      if (nf.dropThroughTimer !== undefined && !localKeepsOwnVx) f.dropThroughTimer = nf.dropThroughTimer;
       if (nf.modelSwapId !== undefined) f.modelSwapId = nf.modelSwapId ?? null;
       f.ryuHeat = nf.ryuHeat ?? 0;
       f.ryuOverheated = Boolean(nf.ryuOverheated);
@@ -2641,21 +2798,25 @@ export class GameEngine {
       f.copiedSkill = nf.copiedSkillName
         ? { sourceCharId: opp.def.id, slot: 0, name: nf.copiedSkillName }
         : null;
-      f.copyableSkills = (nf.copyReadySkills ?? []).map((name, idx) => ({
-        sourceCharId: opp.def.id,
-        slot: (idx % 3) as 0 | 1 | 2,
-        name,
-        skillId: name,
-      }));
+      if (nf.copyReadySkills !== undefined) {
+        f.copyableSkills = nf.copyReadySkills.map((name, idx) => ({
+          sourceCharId: opp.def.id,
+          slot: (idx % 3) as 0 | 1 | 2,
+          name,
+          skillId: name,
+        }));
+      }
       f.copyLockedThisRound = Boolean(nf.copyLockedThisRound);
-      f.adaptedSkills = new Set(nf.adaptedSkillNames ?? []);
-      f.roundsWon = nf.roundsWon;
-      f.damageDealt = nf.damageDealt;
-      f.maxCombo = nf.maxCombo;
-      f.critsLanded = nf.critsLanded;
-      f.kills = nf.kills;
-      f.skillsUsed = nf.skillsUsed;
-      f.buffs = nf.buffs ?? [];
+      if (nf.adaptedSkillNames !== undefined) {
+        f.adaptedSkills = new Set(nf.adaptedSkillNames);
+      }
+      if (nf.roundsWon !== undefined) f.roundsWon = nf.roundsWon;
+      if (nf.damageDealt !== undefined) f.damageDealt = nf.damageDealt;
+      if (nf.maxCombo !== undefined) f.maxCombo = nf.maxCombo;
+      if (nf.critsLanded !== undefined) f.critsLanded = nf.critsLanded;
+      if (nf.kills !== undefined) f.kills = nf.kills;
+      if (nf.skillsUsed !== undefined) f.skillsUsed = nf.skillsUsed;
+      if (nf.buffs !== undefined) f.buffs = nf.buffs;
     }
 
     // Reconstruct active projectiles (blend continuing projectiles to avoid micro-stutter)
@@ -2877,6 +3038,42 @@ export class GameEngine {
     }
   }
 
+  public applyNetMeta(meta: NetBattleMetaPacket): void {
+    if (!this.isOnlineGuest || !meta || !Array.isArray(meta.fighters)) return;
+    for (const fm of meta.fighters) {
+      const f = this.fighters[fm.index];
+      if (!f) continue;
+      if (fm.playerName !== undefined) f.playerName = fm.playerName;
+      if (fm.skinId !== undefined) {
+        f.skinId = fm.skinId ?? null;
+        f.skinDef = fm.skinId ? getSkinById(fm.skinId) : null;
+      }
+      if (fm.modelSwapId !== undefined) f.modelSwapId = fm.modelSwapId ?? null;
+      if (fm.skillMaxCooldowns) {
+        f.skillMaxCooldowns = [...fm.skillMaxCooldowns] as [number, number, number];
+      }
+      if (fm.copyReadySkills !== undefined) {
+        const opp = this.getNearestEnemy(f);
+        f.copyableSkills = fm.copyReadySkills.map((name, idx) => ({
+          sourceCharId: opp.def.id,
+          slot: (idx % 3) as 0 | 1 | 2,
+          name,
+          skillId: name,
+        }));
+      }
+      if (fm.adaptedSkillNames !== undefined) {
+        f.adaptedSkills = new Set(fm.adaptedSkillNames);
+      }
+      if (fm.buffs !== undefined) f.buffs = fm.buffs;
+      f.roundsWon = fm.roundsWon;
+      f.damageDealt = fm.damageDealt;
+      f.maxCombo = fm.maxCombo;
+      f.critsLanded = fm.critsLanded;
+      f.kills = fm.kills;
+      f.skillsUsed = fm.skillsUsed;
+    }
+  }
+
   private updateOnlineGuest(dt: number): void {
     this.globalTime += dt;
     this.screenFlashAlpha = Math.max(0, this.screenFlashAlpha - dt * 2.4);
@@ -2913,19 +3110,68 @@ export class GameEngine {
       this.roundEndTimer <= 0 &&
       !this.isMatchOver;
 
+    const nowPerf = performance.now();
     if (isPlayingGuest) {
       const localFighter = this.fighters[localIdx];
       const localInp = this.input.getPlayerInput(0);
       const flags = extractInputFlags(localInp);
-      this.netcode.recordLocalInput(this.lastLocalInputSeq, dt, flags, localFighter.facing);
-      this.netcode.predictLocalFighter(localFighter, flags, dt, this.map.groundY, this.map.worldWidth, 1);
+      const nextSeq = ++this.lastLocalInputSeq;
+
+      // Record & transmit monotonic per-frame input (only send held heartbeat every ~20ms to stay crisp & lean)
+      this.netcode.recordLocalInput(
+        nextSeq,
+        dt,
+        flags,
+        localInp.justPressed.up,
+        localFighter.facing,
+        this.globalTime
+      );
+      if (this.onLocalInputTick) {
+        let changed = this.prevExportedActions === null || localInp.doubleTapDashDir !== 0;
+        if (!changed && this.prevExportedActions) {
+          for (const k of Object.keys(flags) as ControlAction[]) {
+            if (flags[k] !== this.prevExportedActions[k]) {
+              changed = true;
+              break;
+            }
+          }
+        }
+        if (changed || nowPerf - this.lastInputEmitPerf >= 18) {
+          this.prevExportedActions = { ...flags };
+          this.lastInputEmitPerf = nowPerf;
+          this.onLocalInputTick(nextSeq, flags, localInp.doubleTapDashDir, !changed);
+        }
+      }
+
+      // Phase 2: Immediate client-side action prediction (anim + anticipation SFX only; hits stay server-authoritative)
+      const actionFeedback = this.netcode.predictLocalAction(
+        localFighter,
+        nextSeq,
+        localInp.justPressed,
+        flags,
+        localInp.doubleTapDashDir
+      );
+      if (actionFeedback) {
+        if (actionFeedback.sfx === 'dash') soundEngine.playSfx('dash');
+        else if (actionFeedback.sfx === 'punch') soundEngine.playSfx('punch');
+        else if (actionFeedback.sfx === 'click') soundEngine.playSfx('click');
+        else soundEngine.playSfx('slash');
+      }
+
+      // Phase 1: Shared deterministic physics prediction (buffs, weather slip, gravityScale, platforms, vines, walls, fly, rolling)
+      this.netcode.predictLocalFighter(
+        localFighter,
+        flags,
+        localInp.justPressed.up,
+        dt,
+        this.buildPhysicsEnv()
+      );
     }
 
-    const nowPerf = performance.now();
-    const posAlpha = 1 - Math.exp(-46 * dt);
-    const maxExtrap = Math.min(0.085, Math.max(0.045, this.snapshotIntervalEma * 1.75));
-    // Render remote fighters slightly in the past and interpolate between two snapshots.
-    const interpDelay = Math.min(0.15, Math.max(0.075, this.snapshotIntervalEma * 2.5));
+    const posAlpha = 1 - Math.exp(-38 * dt);
+    const maxExtrap = this.netcode.getMaxExtrapSec();
+    // Adaptive jitter buffer delay based on actual arrival interval & jitter
+    const interpDelay = this.netcode.getInterpDelaySec();
     const buf = this.snapBuf;
     let ia = -1;
     let interpU = 0;
@@ -2936,7 +3182,7 @@ export class GameEngine {
       const lastT = buf[buf.length - 1].t;
       if (renderT >= lastT) {
         ia = buf.length - 1;
-        beyondLast = Math.min(0.05, renderT - lastT);
+        beyondLast = Math.min(maxExtrap, renderT - lastT);
         interpOk = true;
       } else if (renderT >= buf[0].t) {
         for (let k = buf.length - 2; k >= 0; k--) {
@@ -2950,7 +3196,9 @@ export class GameEngine {
         }
       }
     }
-    const smoothA = 1 - Math.exp(-40 * dt);
+    const smoothA = 1 - Math.exp(-36 * dt);
+    // Exponentially damped extrapolation factor avoids overshoot/snap when buffer briefly dries up
+    const dampedExtrapT = beyondLast > 0 ? (1 - Math.exp(-8.5 * beyondLast)) / 8.5 : 0;
     for (let i = 0; i < this.fighters.length; i++) {
       const f = this.fighters[i];
       const tgt = this.guestFighterTargets[i];
@@ -2962,8 +3210,15 @@ export class GameEngine {
             let tx: number;
             let ty: number;
             if (ia + 1 >= buf.length) {
-              tx = A.x + A.vx * beyondLast;
-              ty = A.grounded && A.vy >= 0 ? A.y : Math.min(this.map.groundY, A.y + A.vy * beyondLast);
+              const grav = computeFighterGravity(f.def.id, this.map.gravityScale, A.juggleHitsTaken);
+              tx = A.x + A.vx * dampedExtrapT;
+              ty =
+                A.grounded && A.vy >= 0
+                  ? A.y
+                  : Math.min(
+                      this.map.groundY,
+                      A.y + A.vy * dampedExtrapT + 0.5 * grav * dampedExtrapT * dampedExtrapT
+                    );
             } else if (Math.hypot(B.x - A.x, B.y - A.y) > 200) {
               tx = interpU > 0.5 ? B.x : A.x;
               ty = interpU > 0.5 ? B.y : A.y;
@@ -2971,7 +3226,7 @@ export class GameEngine {
               tx = A.x + (B.x - A.x) * interpU;
               ty = A.y + (B.y - A.y) * interpU;
             }
-            tx = Math.max(25, Math.min(this.map.worldWidth - 25, tx));
+            tx = Math.max(42, Math.min(this.map.worldWidth - 42, tx));
             if (Math.hypot(tx - f.x, ty - f.y) > 150) {
               f.x = tx;
               f.y = ty;
@@ -2981,14 +3236,16 @@ export class GameEngine {
             }
           }
         } else {
-          const extrapSec = Math.min(maxExtrap, Math.max(0, (nowPerf - tgt.receivedAt) / 1000));
-          const targetX = Math.max(25, Math.min(this.map.worldWidth - 25, tgt.x + tgt.vx * extrapSec));
+          const rawExtrap = Math.min(maxExtrap, Math.max(0, (nowPerf - tgt.receivedAt) / 1000));
+          const extrapSec = (1 - Math.exp(-8.5 * rawExtrap)) / 8.5;
+          const grav = computeFighterGravity(f.def.id, this.map.gravityScale, f.juggleHitsTaken);
+          const targetX = Math.max(42, Math.min(this.map.worldWidth - 42, tgt.x + tgt.vx * extrapSec));
           const targetY =
             tgt.grounded && tgt.vy >= 0
               ? tgt.y
               : Math.min(
                   this.map.groundY,
-                  tgt.y + tgt.vy * extrapSec + 550 * extrapSec * extrapSec
+                  tgt.y + tgt.vy * extrapSec + 0.5 * grav * extrapSec * extrapSec
                 );
           f.x += (targetX - f.x) * posAlpha;
           f.y += (targetY - f.y) * posAlpha;
@@ -3676,7 +3933,7 @@ export class GameEngine {
           : this.isBossFight && f.team === 0
             ? 30
             : 1;
-      this.applyHeal(f, dt * (baseRegen + f.hpRegenPerSec));
+      this.applyHeal(f, dt * (baseRegen + f.hpRegenPerSec) * (f.regenBoostMult || 1));
     }
 
     // Kashimo Rage C1: 3 Electric Orbs firing auto-aim lightning beams
@@ -4947,16 +5204,8 @@ export class GameEngine {
       !f.isBlocking &&
       !f.activeBeam;
 
-    let moveSpeed = f.baseSpeed;
-    if (f.slowTimer > 0) moveSpeed *= 0.58;
-    if (f.isRageActive) moveSpeed *= f.def.id === 'gojo' ? 2.0 : f.def.id === 'megumi' ? 1.1 : 1.15;
-    if (f.def.id === 'goat' && f.hp <= f.maxHp * 0.7) moveSpeed *= 1.1;
-    if (f.def.id === 'kensei' && f.hp > 0 && f.hp < f.maxHp * 0.4) moveSpeed *= 1.15;
-    if (f.chiliTimer > 0) moveSpeed *= 1.15;
-    if (f.milkCharge > 0) moveSpeed *= 0.72;
-
-    const weatherMeta = WEATHER_CATALOG[this.weather];
-    const slipFactor = this.config.weatherEffectsEnabled ? weatherMeta.frictionMultiplier : 1.0;
+    const moveSpeed = computeFighterMoveSpeed(f);
+    const slipFactor = computeSlipFactor(this.weather, this.config.weatherEffectsEnabled);
 
     // Forest Vine Swing Mechanics
     if (this.map.vines && this.map.vines.length > 0 && f.flyTimer <= 0) {
@@ -5405,9 +5654,7 @@ export class GameEngine {
     if (!Number.isFinite(f.vy)) f.vy = 0;
     if (!Number.isFinite(f.hp)) f.hp = f.maxHp;
 
-    const baseGrav = f.def.id === 'graviton' ? 1280 : 1650;
-    const juggleGravBoost = 1 + f.juggleHitsTaken * 0.08;
-    const grav = baseGrav * this.map.gravityScale * juggleGravBoost;
+    const grav = computeFighterGravity(f.def.id, this.map.gravityScale, f.juggleHitsTaken);
 
     if (f.flyTimer <= 0) {
       f.vy += grav * dt;
@@ -5415,7 +5662,7 @@ export class GameEngine {
 
     // Wind nudge in air during sandstorm/blizzard
     if (!f.grounded && this.config.weatherEffectsEnabled && f.flyTimer <= 0) {
-      f.vx += WEATHER_CATALOG[this.weather].windForceX * 0.35 * dt;
+      f.vx += computeAirWindForceX(this.weather, this.config.weatherEffectsEnabled) * dt;
     }
 
     const prevGlobalTime = Math.max(0, this.globalTime - dt);
@@ -14587,6 +14834,20 @@ export class GameEngine {
 
   private render(): void {
     if (!this.ctx || !this.canvas || !this.renderer) return;
+    // Apply decaying netcode visual correction offsets purely during render so physics coords stay exact
+    let savedPositions: Array<{ idx: number; x: number; y: number }> | null = null;
+    if (this.isOnlineGuest) {
+      for (let i = 0; i < this.fighters.length; i++) {
+        const off = this.netcode.getOffset(i);
+        if (off.dx !== 0 || off.dy !== 0) {
+          if (!savedPositions) savedPositions = [];
+          const f = this.fighters[i];
+          savedPositions.push({ idx: i, x: f.x, y: f.y });
+          f.x += off.dx;
+          f.y += off.dy;
+        }
+      }
+    }
     this.renderer.renderBattle(
       this.ctx,
       this.canvas.width,
@@ -14618,5 +14879,11 @@ export class GameEngine {
       this.finisherFx,
       this.config.mode === 'practice' && this.trainingOptions.showHitboxes
     );
+    if (savedPositions) {
+      for (const s of savedPositions) {
+        this.fighters[s.idx].x = s.x;
+        this.fighters[s.idx].y = s.y;
+      }
+    }
   }
 }
